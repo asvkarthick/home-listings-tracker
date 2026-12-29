@@ -7,6 +7,7 @@ data/meta.json         when each query last succeeded
 import csv
 import json
 import os
+import re
 from datetime import date, timedelta
 
 from . import config as C
@@ -28,7 +29,7 @@ def _num(v, kind=float):
 
 
 def normalize(r, today):
-    """RentCast record -> compact listing. Agent names, phones and emails are
+    """Source record (RentCast field names) -> compact listing. Agent names, phones and emails are
     deliberately not kept: the site never needs them."""
     price = _num(r.get("price"))
     if not r.get("id") or not price or price <= 0:
@@ -40,7 +41,15 @@ def normalize(r, today):
         p = _num((h or {}).get("price"))
         if (h or {}).get("event") == "Sale Listing" and p and p > 0 and floor <= d[:10] <= today:
             history.append([d[:10], int(p)])
+    # A cut the source reports but does not date. `ax` marks the date as approximate.
+    ax, cut = None, _num(r.get("reduced"))
+    if cut and cut > 0 and not history:
+        ax = max(listed, (date.fromisoformat(today) - timedelta(days=r.get("reducedDaysAgo", 60))).isoformat())
+        first = min(listed, (date.fromisoformat(ax) - timedelta(days=1)).isoformat())
+        history = [[first, int(price + cut)], [ax, int(price)]]
+    url = r.get("url") or ""
     return {
+        "ax": ax, "u": url if url.startswith("https://www.realtor.com/") else "",
         "id": r["id"], "ad": r.get("addressLine1") or r.get("formattedAddress") or r["id"],
         "un": r.get("addressLine2") or "", "c": r.get("city") or "", "z": r.get("zipCode") or "",
         "la": _num(r.get("latitude")), "lo": _num(r.get("longitude")),
@@ -66,6 +75,16 @@ def _add_price(px, day, price):
     px.append([day, price])
 
 
+SUFFIX = {"street": "st", "drive": "dr", "avenue": "ave", "court": "ct", "lane": "ln", "road": "rd", "way": "wy",
+          "place": "pl", "circle": "cir", "boulevard": "blvd", "parkway": "pkwy", "terrace": "ter"}
+
+
+def address_key(h):
+    """Same home, whichever source it came from."""
+    words = re.sub(r"[^a-z0-9 ]", " ", f"{h['ad']} {h['un']}".lower()).split()
+    return " ".join(SUFFIX.get(w, w) for w in words if w not in ("unit", "apt")) + "|" + h["z"]
+
+
 def merge(state, records, query, cfg, today):
     """Apply one COMPLETE query result to `state` ({id: listing}).
 
@@ -87,7 +106,15 @@ def merge(state, records, query, cfg, today):
     if len(mine) >= 20 and len(incoming) < 0.3 * len(mine):
         raise ValueError(f"{query}: only {len(incoming)} homes returned but {len(mine)} were active; "
                          "looks like a source problem, keeping the previous data")
+    ids, by_address = {h["id"] for h in incoming}, {}
+    for i in mine - ids:
+        by_address[address_key(state[i])] = i
     for h in incoming:
+        if h["id"] not in state and address_key(h) in by_address:
+            # listed under a new id (for example after a change of source): keep its history
+            i = by_address.pop(address_key(h))
+            state[h["id"]] = state.pop(i)
+            mine.discard(i)
         hist, old = h.pop("_hist"), state.get(h["id"])
         seen.add(h["id"])
         stats["seen"] += 1
@@ -103,7 +130,7 @@ def merge(state, records, query, cfg, today):
             _add_price(px, today, h["p"])
             stats["cuts"] += h["p"] < before
             stats["raises"] += h["p"] > before
-            h.update(px=px, fs=old["fs"])
+            h.update(px=px, fs=old["fs"], ax=old.get("ax"))
         h["ls"] = today
         state[h["id"]] = h
     for i in mine - seen:

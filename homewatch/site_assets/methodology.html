@@ -10,14 +10,14 @@
 <nav class="links"><a href="index.html">Listings</a><a href="guide.html">Build guide</a></nav></div></header>
 <main class="wrap"><div class="doc">
 <h1>How HomeWatch works</h1>
-<p>A nightly job asks the RentCast API for the homes for sale in each area, compares them with the previous night's prices, scores them and rebuilds this site.</p>
+<p>A nightly job asks a listing source for the homes for sale in each area, compares them with the previous night's prices, scores them and rebuilds this site.</p>
 
 <h2>1. Areas</h2>
-<p>Mountain House is every home in ZIP code 95391. Tracy, Manteca, Lathrop and Livermore are the homes RentCast files under those cities. River Islands is a planned community inside the City of Lathrop, so its homes are picked out of the Lathrop results with an approximate map outline and a short list of street names. Homes near the edge can land on the wrong side.</p>
+<p>Mountain House is every home in ZIP code 95391. Tracy, Manteca, Lathrop and Livermore are the homes the source files under those cities. River Islands is a planned community inside the City of Lathrop, so its homes are picked out of the Lathrop results with an approximate map outline and a short list of street names. Homes near the edge can land on the wrong side.</p>
 
 <h2>2. Price drops</h2>
 <p>The site records each home's asking price whenever it changes. A cut is measured from the highest price recorded. Two limits follow:</p>
-<ul><li>Cuts made before this site first saw a home are missing, unless the home was relisted at a lower price and RentCast reports the earlier listing.</li>
+<ul><li>For a cut made before this site first saw a home, the source reports the size but not the date. Those dates are estimates, shown with a "~". Only the latest earlier cut is known.</li>
 <li>The date shown is the date the site noticed the change. If an area is refreshed every few days, that can be a few days late.</li></ul>
 
 <h2>3. Deal score</h2>
@@ -39,7 +39,7 @@
 <p><b>Typical home value</b> is the Zillow Home Value Index, published monthly. It goes back years, so it is the long-run line. <b>Median asking price</b>, <b>homes for sale</b> and <b>share with a price cut</b> are computed from the listings collected here, so they start on the first night. Asking prices move with the mix of homes listed, so read small changes with care.</p>
 
 <h2>5. Sources</h2>
-<p>Listings come from the <a href="https://developers.rentcast.io">RentCast API</a>. Home values come from <a href="https://www.zillow.com/research/data/">Zillow Research</a>. This is an educational project, not affiliated with either, and not real estate or financial advice.</p>
+<p>Listings are facts published on Realtor.com, collected through <a href="https://api.sh/realtor-api">API.SH</a>. Photos and descriptions aren't copied. Homes under contract and builders' floor plans are left out. Home values come from <a href="https://www.zillow.com/research/data/">Zillow Research</a>. This is an educational project, not affiliated with any of them, and not real estate or financial advice.</p>
 </div></main>
 </body>
 </html>

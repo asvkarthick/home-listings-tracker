@@ -24,6 +24,7 @@
   function t(iso) { return Date.parse((iso.length === 7 ? iso + "-01" : iso) + "T00:00:00Z"); }
   function ago(iso) { return Math.round((t(TODAY) - t(iso)) / 864e5); }
   function fmtD(iso, y) { return new Date(t(iso)).toLocaleDateString("en-US", iso.length === 7 ? {month: "short", year: "numeric", timeZone: "UTC"} : {month: "short", day: "numeric", year: y ? "numeric" : undefined, timeZone: "UTC"}); }
+  function when(h, d) { return (d === h.ax ? '<span title="Approximate date">~' : "<span>") + fmtD(d) + "</span>"; }
   function med(a) { if (!a.length) return null; a = a.slice().sort(function (x, y) { return x - y; }); var m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; }
   function gcol(g) { return g == null ? "var(--nr)" : "var(--s" + ({A: 5, B: 4, C: 3, D: 2, F: 1})[g[0]] + ")"; }
   var SCOL = {"Top deal": "var(--s5)", "Good deal": "var(--s4)", "Average": "var(--s3)", "Below average": "var(--s2)", "Weak": "var(--s1)", "Not scored": "var(--nr)"};
@@ -226,7 +227,7 @@
         "<small>" + esc(NAME[h.a] + " " + h.z) + (h.bd ? " · " + h.bd + " bd" : "") + (h.ba ? " · " + h.ba + " ba" : "") + "</small></td>" +
         '<td class="hide-sm">' + esc(NAME[h.a]) + '</td><td class="num"><b>' + usd(h.p) + "</b></td>" +
         '<td class="num">' + (h.cut > 0 ? '<span class="good">▼ ' + pct(h.cut) + "</span>" : "–") + "</td>" +
-        '<td class="num hide-sm">' + (h.cd ? fmtD(h.cd) : "–") + '</td><td class="num hide-sm">' + (h.sf ? usd(h.p / h.sf) : "–") + "</td>" +
+        '<td class="num hide-sm">' + (h.cd ? when(h, h.cd) : "–") + '</td><td class="num hide-sm">' + (h.sf ? usd(h.p / h.sf) : "–") + "</td>" +
         '<td class="num hide-sm">' + (h.bd == null ? "–" : h.bd) + " / " + (h.ba == null ? "–" : h.ba) + '</td><td class="num hide-sm">' + num(h.sf) + '</td><td class="num hide-sm">' + ago(h.ld) + "</td>" +
         '<td class="num"><span class="badge" style="background:' + SCOL[h.sg] + '" title="' + h.sg + '">' + (h.sc == null ? "n/a" : h.sc.toFixed(2)) + "</span></td>" +
         h.g.map(function (x) { return '<td class="gc hide-sm">' + g(x) + "</td>"; }).join("") + "</tr>";
@@ -240,18 +241,18 @@
     var full = h.ad + (h.un ? " " + h.un : "") + ", " + h.c + ", CA " + h.z, e = encodeURIComponent;
     var diff = h.ex ? h.p / h.ex - 1 : null;
     var F = [["Beds / baths", (h.bd == null ? "–" : h.bd) + " / " + (h.ba == null ? "–" : h.ba)], ["Size", h.sf ? num(h.sf) + " sq ft" : "–"], ["Price per sq ft", h.sf ? usd(h.p / h.sf) : "–"],
-             ["Lot", h.lot ? num(h.lot) + " sq ft" : "–"], ["Built", h.yr || "–"], ["Type", h.ty || "–"], ["HOA", h.hoa ? usd(h.hoa) + "/mo" : "None reported"], ["Listed", fmtD(h.ld, true)], ["MLS number", h.mls || "–"]];
-    var changes = h.px.map(function (p, i) { var c = i ? p[1] / h.px[i - 1][1] - 1 : null; return "<tr><td>" + fmtD(p[0], true) + '</td><td class="num">' + usd(p[1]) + '</td><td class="num">' + (c == null ? "First price seen" : '<span class="' + (c < 0 ? "good" : "bad") + '">' + (c < 0 ? "▼ " : "▲ ") + pct(Math.abs(c)) + "</span>") + "</td></tr>"; }).reverse().join("");
+             ["Lot", h.lot ? num(h.lot) + " sq ft" : "–"], ["Built", h.yr || "–"], ["Type", h.ty || "–"], ["HOA", h.hoa ? usd(h.hoa) + "/mo" : "None reported"], ["Listed", fmtD(h.ld, true)]].concat(h.mls ? [["MLS number", h.mls]] : []);
+    var changes = h.px.map(function (p, i) { var c = i ? p[1] / h.px[i - 1][1] - 1 : null; return "<tr><td>" + (p[0] === h.ax ? "About " : "") + fmtD(p[0], true) + '</td><td class="num">' + usd(p[1]) + '</td><td class="num">' + (c == null ? "First price known" : '<span class="' + (c < 0 ? "good" : "bad") + '">' + (c < 0 ? "▼ " : "▲ ") + pct(Math.abs(c)) + "</span>") + "</td></tr>"; }).reverse().join("");
     $("detail").innerHTML = "<h2>" + esc(h.ad + (h.un ? ", " + h.un : "")) + '</h2><div class="sub">' + esc(h.c + ", CA " + h.z) + (h.a === "river-islands" ? " · River Islands" : "") + "</div>" +
       '<div class="dhead"><span class="big">' + usd(h.p) + "</span>" + (h.cut > 0 ? '<span class="good">▼ ' + usd(h.hi - h.p) + " (" + pct(h.cut) + ") below its highest price</span>" : "") + "</div>" +
-      '<div class="lk">' + [["Search Zillow", "https://www.zillow.com/homes/" + e(full) + "_rb/"], ["Search Redfin", "https://www.google.com/search?q=" + e(full + " site:redfin.com")], ["Open map", "https://www.google.com/maps/search/?api=1&query=" + e(full)]].map(function (l) { return '<a target="_blank" rel="noopener noreferrer" href="' + l[1] + '">' + l[0] + "</a>"; }).join("") + "</div>" +
+      '<div class="lk">' + (h.u ? [["View on Realtor.com", h.u]] : []).concat([["Search Zillow", "https://www.zillow.com/homes/" + e(full) + "_rb/"], ["Search Redfin", "https://www.google.com/search?q=" + e(full + " site:redfin.com")], ["Open map", "https://www.google.com/maps/search/?api=1&query=" + e(full)]]).map(function (l) { return '<a target="_blank" rel="noopener noreferrer" href="' + esc(l[1]) + '">' + l[0] + "</a>"; }).join("") + "</div>" +
       '<div class="facts">' + F.map(function (f) { return "<div><span>" + f[0] + "</span>" + esc(f[1]) + "</div>"; }).join("") + "</div>" +
       "<h3>Deal score</h3>" + (h.sc == null ? '<p class="sub">Not scored because the listing has no square footage.</p>' :
         '<div class="dhead" style="margin:4px 0"><span class="badge" style="background:' + SCOL[h.sg] + ';font-size:14px">' + h.sc.toFixed(2) + " · " + h.sg + "</span></div>" +
         '<p class="sub">Homes this size in ' + esc(NAME[h.a]) + " ask about " + usd(h.ex) + ". This one asks " + (Math.abs(diff) < .005 ? "about the same" : pct(Math.abs(diff)) + (diff < 0 ? " less" : " more")) + ".</p>") +
       "<table>" + FN.map(function (n, i) { return "<tr><td><b>" + n + "</b><small>" + FTXT[i] + "</small></td><td>" + g(h.g[i]) + '</td><td><span class="pbar" title="Percentile ' + (h.fp[i] == null ? "n/a" : h.fp[i]) + '"><i style="width:' + (h.fp[i] || 0) + '%"></i></span></td></tr>'; }).join("") + "</table>" +
       '<h3>Price history</h3><div class="plot" id="pxp"></div><table>' + changes + "</table>" +
-      '<p class="src">Dates are when this site first saw each price.' + (h.of ? " Listed by " + esc(h.of) + "." : "") + " Last checked " + fmtD(h.ls, true) + ".</p>";
+      '<p class="src">Dates are when this site noticed each price.' + (h.of ? " Listed by " + esc(h.of) + "." : "") + " Last checked " + fmtD(h.ls, true) + ".</p>";
     lastFocus = document.activeElement;
     $("drawer").inert = false; $("drawer").classList.add("open"); $("shade").classList.add("open"); $("drawer").scrollTop = 0;
     var line = h.px.slice(); if (line[line.length - 1][0] !== TODAY) line.push([TODAY, h.p]);
@@ -306,6 +307,7 @@
   window.addEventListener("hashchange", function () { readHash(); render(); });
   var rz, lw = innerWidth; window.addEventListener("resize", function () { if (innerWidth === lw) return; lw = innerWidth; clearTimeout(rz); rz = setTimeout(function () { overview(); if (S.tab === "trends") trends(); }, 150); });
   $("demo").hidden = !D.demo;
+  $("src").textContent = D.source;
   $("built").textContent = "Page built " + D.built + ".";
   readHash(); render();
 })();

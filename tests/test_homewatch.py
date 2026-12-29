@@ -11,10 +11,13 @@ import pytest
 from homewatch import analytics as A
 from homewatch import cli
 from homewatch import config as C
-from homewatch import rentcast as R
+from homewatch import api as R
 from homewatch import site, store, zhvi
+from homewatch.apish import ApiSh, to_record
+from homewatch.rentcast import RentCast
 
 CFG = C.load()
+RC = dict(CFG, source="rentcast")
 T0, T1, T2 = "2026-12-01", "2026-12-02", "2026-12-03"
 
 
@@ -111,15 +114,15 @@ def test_paging(tmp_path):
         calls.append(url)
         return [{}] * (500 if "offset=0" in url else 3)
     b = budget(tmp_path)
-    assert len(R.Client("k", b, http).sale_listings({"city": "Tracy", "state": "CA"}, ["Condo", "Townhouse"])) == 503
+    assert len(RentCast("k", b, ["Condo", "Townhouse"], http).sale_listings({"city": "Tracy", "state": "CA"})) == 503
     assert len(calls) == 2 and b.used == 2 and "Condo%7CTownhouse" in calls[0]
     assert budget(tmp_path).used == 2                                  # survives a restart
 
 
 def test_limit_is_never_exceeded(tmp_path):
-    c = R.Client("k", budget(tmp_path, limit=1), lambda u, k: [{}] * 500)
+    c = RentCast("k", budget(tmp_path, limit=1), [], lambda u, k: [{}] * 500)
     with pytest.raises(R.BudgetExceeded):
-        c.sale_listings({}, [])
+        c.sale_listings({})
 
 
 def test_errors(tmp_path):
@@ -129,12 +132,29 @@ def test_errors(tmp_path):
         return http
     waits = []
     with pytest.raises(R.ApiError, match="3 tries"):
-        R.Client("SECRET", budget(tmp_path), fail(503), waits.append).sale_listings({}, [])
+        RentCast("SECRET", budget(tmp_path), [], fail(503), waits.append).sale_listings({})
     assert len(waits) == 2
     with pytest.raises(R.ApiError) as e:
-        R.Client("SECRET", budget(tmp_path), fail(401)).sale_listings({}, [])
+        RentCast("SECRET", budget(tmp_path), [], fail(401)).sale_listings({})
     assert "SECRET" not in str(e.value)
-    assert R.Client("k", budget(tmp_path), fail(404)).sale_listings({}, []) == []
+    assert RentCast("k", budget(tmp_path), [], fail(404)).sale_listings({}) == []
+
+
+def test_refused_key_explains_itself_costs_nothing_and_stops(tmp_path, monkeypatch, capsys):
+    calls = []
+
+    def http(url, key):
+        calls.append(url)
+        body = json.dumps({"status": 403, "error": "billing/subscription-inactive", "message": "No plan\n::x for SECRET"})
+        raise urllib.error.HTTPError(url, 403, "x", {}, io.BytesIO(body.encode()))
+    monkeypatch.setattr(C, "load", lambda p=None: RC)
+    monkeypatch.setenv("RENTCAST_API_KEY", "SECRET")
+    monkeypatch.setattr(R, "_http", http)
+    monkeypatch.setattr(zhvi, "fetch", lambda *a: 1 / 0)
+    assert cli.main(["fetch", "--data", str(tmp_path)]) == 1
+    out = capsys.readouterr().out
+    assert len(calls) == 1 and "billing/subscription-inactive" in out and "SECRET" not in out and "\n::x" not in out
+    assert set(json.load(open(tmp_path / "api_usage_rentcast.json")).values()) == {0}
 
 
 def test_billing_period():
@@ -184,6 +204,7 @@ def test_zhvi_city_then_zip_fallback():
 # ---- whole pipeline
 def test_fetch_and_site_end_to_end(tmp_path, monkeypatch):
     data, out = str(tmp_path / "data"), str(tmp_path / "site")
+    monkeypatch.setattr(C, "load", lambda p=None: RC)
     monkeypatch.setenv("RENTCAST_API_KEY", "k")
     monkeypatch.setattr(C, "today", lambda cfg: date(2026, 12, 28))
     monkeypatch.setattr(zhvi, "fetch", lambda *a: 1 / 0)                  # Zillow down: must not matter
@@ -210,3 +231,88 @@ def test_demo_never_mixes_with_real_data(tmp_path, monkeypatch):
     os.remove(os.path.join(d, "meta.json"))
     assert cli.main(["demo", "--data", d]) == 2
     assert site.build(CFG, d, str(tmp_path / "s")) > 300
+
+
+# ---- API.SH, the free default source
+def ash(i, price, **kw):
+    """Shaped like the example in https://api.sh/docs/realtor-search"""
+    h = {"property_id": str(i), "url": f"https://www.realtor.com/realestateandhomes-detail/{i}", "status": "for_sale",
+         "address": f"{i} Test St", "unit": None, "city": "Tracy", "state": "CA", "zip": "95376", "latitude": 37.7, "longitude": -121.4,
+         "list_price": price, "price_reduced_amount": None, "list_date": "2026-10-01T23:33:53.000000Z", "hoa_fee": None,
+         "property_type": "single_family", "beds": 4, "baths": None, "baths_full": 2, "baths_half": 1, "sqft": 2000, "lot_sqft": 5000,
+         "year_built": 1999, "flags": {"is_pending": None, "is_new_construction": False}, "description": "Lovely", "photo": "https://x/y.jpg"}
+    h.update(kw)
+    return h
+
+
+def reply(homes, total=None, nxt=None):
+    return {"homes": homes, "total": len(homes) if total is None else total, "next_page": nxt}
+
+
+def test_apish_record_keeps_facts_only():
+    s = {}
+    store.merge(s, [to_record(ash(1, 800000))], "tracy", CFG, T0)
+    h = s["r1"]
+    assert (h["ba"], h["ty"], h["ld"], h["a"]) == (2.5, "Single Family", "2026-10-01", "tracy")
+    assert "Lovely" not in json.dumps(h) and "y.jpg" not in json.dumps(h)
+    assert to_record(ash(2, 1, flags={"is_pending": True})) is None and to_record(ash(2, 1, flags={"is_plan": True})) is None
+
+
+def test_apish_paging_and_incomplete_results(tmp_path):
+    urls = []
+
+    def http(url, headers):
+        urls.append(url)
+        assert headers["x-api-key"] == "k"
+        return reply([ash(1, 5e5)] * 200, 201, 2) if "page=1" in url else reply([ash(2, 5e5)], 201)
+    b = budget(tmp_path)
+    assert len(ApiSh("k", b, ["condos", "mobile"], http).sale_listings({"city": "Tracy", "state": "CA"})) == 201
+    assert b.used == 2 and "location=Tracy%2C+CA" in urls[0] and "property_type=condos%2Cmobile" in urls[0]
+    with pytest.raises(R.ApiError, match="incomplete"):
+        ApiSh("k", b, [], lambda u, h: reply([ash(1, 5e5)], 50)).sale_listings({"zipCode": "95391"})
+
+
+def test_apish_earlier_cuts_get_approximate_dates(tmp_path):
+    homes = [ash(1, 760000, price_reduced_amount=40000), ash(2, 500000, price_reduced_amount=10000), ash(3, 600000)]
+
+    def http(url, headers):
+        return reply(homes[:1] if "within_days=7" in url else [] if "within_days=30" in url else homes)
+    b = budget(tmp_path)
+    recs = ApiSh("k", b, [], http).sale_listings({"zipCode": "95376"}, first=True)
+    assert b.used == 3
+    s = {}
+    store.merge(s, recs, "tracy", CFG, "2026-12-29")
+    assert s["r1"]["px"] == [["2026-10-01", 800000], ["2026-12-25", 760000]] and s["r1"]["ax"] == "2026-12-25"
+    assert A.price_stats(s["r2"]["px"], "2026-12-29")["ago"] == 60 and len(s["r3"]["px"]) == 1
+    store.merge(s, recs, "tracy", CFG, "2026-12-30")                       # next night adds nothing
+    assert len(s["r1"]["px"]) == 2 and s["r1"]["ax"] == "2026-12-25"
+
+
+def test_apish_out_of_credits(tmp_path):
+    def http(url, headers):
+        raise urllib.error.HTTPError(url, 402, "x", {}, io.BytesIO(b'{"success":false,"error":"Not enough credits"}'))
+    b = budget(tmp_path)
+    with pytest.raises(R.AuthError, match="Not enough credits.*nothing was charged"):
+        ApiSh("k", b, [], http).sale_listings({"zipCode": "95391"})
+    assert b.used == 0
+
+
+def test_changing_source_keeps_price_history():
+    s = {}
+    store.merge(s, [to_record(ash(1, 800000))], "tracy", CFG, T0)
+    st = store.merge(s, [rec(1, 780000, addressLine1="1 Test Street")], "tracy", RC, T1)
+    assert list(s) == ["h1"] and s["h1"]["px"][-2:] == [["2026-10-01", 800000], [T1, 780000]]
+    assert st["new"] == 0 and st["cuts"] == 1 and st["removed"] == 0
+
+
+def test_default_source_runs_every_area_every_night(tmp_path, monkeypatch):
+    d = str(tmp_path)
+    monkeypatch.setenv("APISH_KEY", "k")
+    monkeypatch.setattr(zhvi, "fetch", lambda *a: 1 / 0)
+    monkeypatch.setattr(R, "_http", lambda u, h: reply([ash(1, 700000)] * 150, 450, 2) if "page=1&" in u + "&" else
+                        reply([ash(1, 700000)] * 150, 450, 3 if "page=2" in u else None))
+    for day in range(1, 32):
+        monkeypatch.setattr(C, "today", lambda cfg, day=day: date(2026, 12, day))
+        assert cli.main(["fetch", "--data", d]) == 0
+        assert set(json.load(open(tmp_path / "meta.json"))["queries"].values()) == {f"2026-12-{day:02d}"}
+    assert json.load(open(tmp_path / "api_usage_apish.json"))["2026-12-01"] == 31 * 15      # 3 pages an area: half the allowance

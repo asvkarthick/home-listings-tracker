@@ -50,7 +50,7 @@
 
   <div id="listview">
     <section class="filters" id="filters">
-      <input id="q" type="search" placeholder="Search street, ZIP or MLS number…" autocomplete="off" aria-label="Search">
+      <input id="q" type="search" placeholder="Search street or ZIP…" autocomplete="off" aria-label="Search">
       <span class="pair"><select id="pmin" aria-label="Minimum price"></select><span>to</span><select id="pmax" aria-label="Maximum price"></select></span>
       <select id="drop" aria-label="Recent price drop">
         <option value="">Any price history</option><option value="7">Dropped in last 7 days</option>
@@ -88,7 +88,7 @@
 <div class="shade" id="shade"></div>
 
 <footer class="wrap foot">
-  <p>Listings: RentCast API. Home values: Zillow Home Value Index, Zillow Research. The deal score compares asking prices only; it isn't an appraisal or advice. Listings can be late, incomplete or wrong, so confirm with the listing office. <a href="methodology.html">How it works</a>.</p>
+  <p>Listings: <span id="src"></span>. Home values: Zillow Home Value Index, Zillow Research. The deal score compares asking prices only; it isn't an appraisal or advice. Listings can be late, incomplete or wrong, so confirm on the listing page. <a href="methodology.html">How it works</a>.</p>
   <p id="built"></p>
 </footer>
 <script src="data/site.js"></script>

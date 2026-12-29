@@ -1,4 +1,4 @@
-"""Invented data in RentCast's response format, so the whole pipeline and site
+"""Invented data in the common record format, so the whole pipeline and site
 can be tried without an API key. Addresses are obviously fake on purpose."""
 import math
 import random

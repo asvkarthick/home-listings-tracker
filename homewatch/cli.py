@@ -5,10 +5,11 @@ import sys
 from datetime import date, timedelta
 
 from . import analytics as A
+from . import api as R
 from . import config as C
 from . import demo as D
-from . import rentcast as R
 from . import site, store, zhvi
+from .sources import SOURCES
 
 
 def log(msg):
@@ -40,19 +41,28 @@ def cmd_fetch(args, cfg):
         gh_error(f"{folder}/ holds demo data. Delete it before fetching real listings.")
         return 2
     meta.setdefault("queries", {})
-    rc = cfg["rentcast"]
-    budget = R.Budget(os.path.join(folder, "api_usage.json"), rc["monthly_request_limit"], rc["billing_day"], today)
+    name, sc = cfg["source"], cfg["sources"][cfg["source"]]
+    if meta.get("source", name) != name:
+        log(f"Source changed from {meta['source']} to {name}: refreshing every area")
+        meta["queries"] = {}
+    meta["source"] = name
+    budget = R.Budget(os.path.join(folder, f"api_usage_{name}.json"), sc["monthly_request_limit"], sc["billing_day"], today)
     try:
-        client = R.Client(os.environ.get("RENTCAST_API_KEY", "").strip(), budget)
+        cls = SOURCES[name]
+        client = cls(os.environ.get(cls.ENV, "").strip(), budget, sc["property_types"])
         plan = R.plan_queries(list(cfg["queries"]), meta["queries"], budget, force=args.all)
         log(f"{iso}: {budget.used}/{budget.limit} requests used this period; tonight: {', '.join(plan) or 'nothing due'}")
         state, done = store.load_listings(folder), []
         for q in plan:
             try:
-                recs = client.sale_listings(cfg["queries"][q], cfg["property_types"])
+                recs = client.sale_listings(cfg["queries"][q], first=q not in meta["queries"])
                 s = store.merge(state, recs, q, cfg, iso)
             except R.BudgetExceeded as e:
                 log(f"  {q}: skipped, {e}")
+                break
+            except R.AuthError as e:                    # the other areas would fail the same way
+                gh_error(str(e))
+                failed.append(q)
                 break
             except (R.ApiError, ValueError) as e:
                 gh_error(f"{q}: {e}")
@@ -65,7 +75,7 @@ def cmd_fetch(args, cfg):
             record(cfg, folder, state, meta, done, iso)
     except R.ApiError as e:
         gh_error(str(e))
-        failed.append("rentcast")
+        failed.append(name)
     # ZHVI changes monthly, so check it weekly
     z = store.load_json(folder, "zhvi.json", {})
     if not z or (today - date.fromisoformat(z["fetched"])).days >= 7:
@@ -117,13 +127,14 @@ def cmd_site(args, cfg):
 def cmd_status(args, cfg):
     """Fails when the data is stale, so GitHub emails you about a broken job."""
     today, q = C.today(cfg), store.load_json(args.data, "meta.json", {}).get("queries", {})
+    limit = args.max_age or cfg["sources"][cfg["source"]]["max_age_days"]
     bad = False
     for name in cfg["queries"]:
         age = (today - date.fromisoformat(q[name])).days if name in q else None
         log(f"{name:16} " + ("never fetched" if age is None else f"{q[name]} ({age} days old)"))
-        bad |= age is None or age > args.max_age
+        bad |= age is None or age > limit
     if bad:
-        gh_error(f"Some areas are older than {args.max_age} days. See the log of the fetch step.")
+        gh_error(f"Some areas are older than {limit} days. See the log of the fetch step.")
     return int(bad)
 
 
@@ -146,7 +157,7 @@ def main(argv=None):
         if name == "site":
             s.add_argument("--out", default="site")
         if name == "status":
-            s.add_argument("--max-age", type=int, default=6)
+            s.add_argument("--max-age", type=int, help="days; the default comes from config.json")
     args = p.parse_args(argv)
     return args.fn(args, C.load(args.config))
 

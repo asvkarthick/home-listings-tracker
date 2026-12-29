@@ -7,6 +7,7 @@ from datetime import datetime, timezone
 from . import analytics as A
 from . import config as C
 from . import store
+from .sources import SOURCES
 
 
 def build(cfg, folder, out, guide=None):
@@ -21,7 +22,7 @@ def build(cfg, folder, out, guide=None):
     for h in sorted(active, key=lambda x: x["id"]):
         s, ps = scores[h["id"]], A.price_stats(h["px"], today)
         row = {k: h.get(k) for k in ("id", "ad", "un", "c", "z", "a", "la", "lo", "ty", "lt", "bd", "ba", "sf",
-                                     "lot", "yr", "hoa", "p", "ld", "mls", "of", "ls", "px")}
+                                     "lot", "yr", "hoa", "p", "ld", "mls", "of", "ls", "px", "ax", "u")}
         row.update(sc=s["score"], sg=s["signal"], g=s["grades"], fp=[None if p is None else round(p) for p in s["pct"]],
                    ex=None if s["exp"] is None else round(s["exp"], -3),
                    cut=round(ps["cut"], 4), hi=ps["high"], cd=ps["last"], ca=round(ps["last_amt"], 4), cn=ps["n"])
@@ -33,6 +34,7 @@ def build(cfg, folder, out, guide=None):
         hist.setdefault(r["area"], []).append(
             [r["date"]] + [float(r[c]) if r[c] != "" else None for c in store.HIST_COLS[2:]])
     data = {"today": today, "built": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
+            "source": SOURCES[cfg["source"]].LABEL,
             "demo": bool(meta.get("demo")), "areas": areas, "homes": rows, "hist": hist,
             "histCols": store.HIST_COLS[2:], "zhvi": store.load_json(folder, "zhvi.json", {"series": {}, "source": {}}),
             "weights": cfg["score_weights"], "factors": A.FACTORS}

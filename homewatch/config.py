@@ -16,7 +16,9 @@ def load(path=None):
     for a in cfg["areas"]:
         if a["query"] not in cfg["queries"]:
             raise ValueError(f"config.json: area {a['key']} uses unknown query {a['query']}")
-    if not 1 <= int(cfg["rentcast"]["billing_day"]) <= 28:
+    if cfg["source"] not in cfg["sources"]:
+        raise ValueError(f"config.json: unknown source {cfg['source']}")
+    if not 1 <= int(cfg["sources"][cfg["source"]]["billing_day"]) <= 28:
         raise ValueError("config.json: billing_day must be 1-28")
     return cfg
 
