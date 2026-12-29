@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>HomeWatch guide</title><meta name="robots" content="noindex"><style>*{box-sizing:border-box}body{margin:0;font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;color:#14202b;background:#f6f8fa}
+main{max-width:1000px;margin:0 auto;padding:28px 34px 60px;background:#fff;border-left:1px solid #e3e8ee;border-right:1px solid #e3e8ee}
+p,li{max-width:75ch}h1{line-height:1.2;margin:.2em 0}h2{margin:2.4em 0 .6em;padding-bottom:5px;border-bottom:2px solid #0b6e4f;scroll-margin-top:10px}h3{margin:1.6em 0 .4em}
+a{color:#0b6e4f}.lead{font-size:1.12rem;color:#44525f}.call{background:#fff7e3;border:1px solid #ecd9a4;border-radius:10px;padding:12px 18px;margin:18px 0}.call ul{margin:6px 0 0;padding-left:20px}
+.toc{display:flex;flex-wrap:wrap;gap:6px 18px;margin:20px 0}pre{background:#0f1720;color:#dbe4ec;padding:14px 16px;border-radius:9px;overflow-x:auto;font:13.5px/1.55 ui-monospace,Menlo,Consolas,monospace}
+code{font-family:ui-monospace,Menlo,Consolas,monospace}:not(pre)>code{background:#eef2f5;border-radius:4px;padding:1px 5px;font-size:.9em;overflow-wrap:anywhere}
+.pr{white-space:pre-wrap;background:#f2f5f8;color:#14202b;border:1px solid #dbe2e9}.tw,.dg{overflow-x:auto;margin:12px 0}table{border-collapse:collapse;width:100%;font-size:15px}th,td{border:1px solid #dbe2e9;padding:8px 11px;text-align:left;vertical-align:top}th{background:#f6f8fa}
+.dg{border:1px solid #e3e8ee;border-radius:10px;padding:8px}.dg svg{display:block;width:100%;min-width:760px;height:auto}@media(max-width:700px){main{padding:18px 16px 40px}}</style></head><body><main>
+<h1>HomeWatch guide</h1>
+<p>Version 2.3.0. Changes are listed in <code>CHANGELOG.md</code>.</p>
+<p class="lead">A static website that tracks homes for sale in Mountain House, River Islands, Lathrop, Tracy, Manteca and Livermore. A GitHub Actions job updates every area each night and publishes the site on GitHub Pages. Listings now come from a free source, and you can switch to RentCast later with one setting.</p>
+<div class="call"><b>Read this first</b>
+<ul>
+<li><b>New in 2.3.0:</b> each home's price drop from its 10-year peak, and each area's drop from its market peak. Version 2.2.0 added the 10-year prices and school ratings behind it.</li>
+<li><b>They fill in gradually.</b> Each home costs 1 credit. The first run does 300 homes, then 20 a night. <a href="#cost">See how to fill the rest sooner</a>.</li>
+<li><b>One part is not yet proven live.</b> Nightly listings already work with the real service. API.SH doesn't publish the field names for price history and schools, so the code accepts the usual names. If none match, it stops after 5 credits and prints the real names in the log.</li>
+<li><b>The demo uses invented homes and schools.</b></li>
+</ul></div>
+<nav class="toc" aria-label="Contents"><a href="#data">Where the data comes from</a><a href="#why">Why this source</a><a href="#upgrade">Update an existing repo</a><a href="#host">Host it on GitHub</a><a href="#local">Run it locally</a><a href="#cost">Credits and cost</a><a href="#rentcast">Switch to RentCast</a><a href="#arch">Architecture</a><a href="#features">What the site shows</a><a href="#config">Settings</a><a href="#files">Files</a><a href="#trouble">Troubleshooting</a><a href="#sources">Sources and terms</a><a href="#prompt">Prompts</a></nav>
+
+<h2 id="data">Where the data comes from</h2>
+<div class="tw"><table>
+<tr><th>On the site</th><th>Original source</th><th>How it is pulled</th><th>How often</th></tr>
+<tr><td>Homes for sale: price, size, beds, HOA, listing date</td><td>Realtor.com</td><td>API.SH <code>/realtor/v1/search</code>, one search per city or ZIP code</td><td>Every night</td></tr>
+<tr><td>This home's prices over 10 years: listed, price changed, sold</td><td>The "Property history" shown on Realtor.com, which combines MLS listings and public sale records</td><td>API.SH <code>/realtor/v1/property</code>, one call per home</td><td>Once per home</td></tr>
+<tr><td>Schools: name, level, distance, assigned or nearby</td><td>Realtor.com</td><td>The same <code>/realtor/v1/property</code> call</td><td>Once per home</td></tr>
+<tr><td>School ratings, 1 to 10</td><td>GreatSchools, which supplies Realtor.com's school ratings</td><td>The same call</td><td>Once per home</td></tr>
+<tr><td>Grey line: typical home value in the area</td><td>Zillow Home Value Index</td><td>CSV files from <a href="https://www.zillow.com/research/data/">Zillow Research</a></td><td>Checked weekly; Zillow updates it monthly</td></tr>
+<tr><td>Price drops after the first run</td><td>This site</td><td>Tonight's price compared with the stored one</td><td>Every night</td></tr>
+<tr><td>From peak, for a home</td><td>This site</td><td>Asking price against the highest price in that home's 10-year history, listed or sold</td><td>Every night, once the history is collected</td></tr>
+<tr><td>From peak, for an area</td><td>This site</td><td>Latest Zillow value against its highest month since 2015</td><td>Every night</td></tr>
+<tr><td>Deal score, school average, medians</td><td>This site</td><td>Calculated from the rows above</td><td>Every night</td></tr>
+</table></div>
+<h3>What the price history can and can't show</h3>
+<ul>
+<li>It shows <b>recorded events</b>, not a value for every year. A home that last changed hands in 2009 has no sale inside the 10 years; its latest older sale is listed in the table instead.</li>
+<li>New builds usually have only their current listing.</li>
+<li>Rentals and tax assessments are left out. California assessments usually rise by at most 2% a year until a sale, so they don't track market prices.</li>
+<li>The grey line is the whole area, not an estimate for that home. River Islands uses the City of Lathrop.</li>
+</ul>
+<h3>How to read the schools</h3>
+<ul>
+<li>An <b>Assigned</b> tag means Realtor.com links that school to the address. Without tags, the schools are only nearby. Zones change, so confirm with the school district before you rely on one.</li>
+<li>The <b>Schools</b> column averages one public elementary, middle and high school: the assigned one, or else the nearest.</li>
+<li>Ratings lean heavily on test results, which reflect family income as well as teaching. They aren't part of the deal score.</li>
+</ul>
+<div class="dg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 430" role="img" aria-label="Homes are queued by interest, looked up within a credit quota, parsed into recorded prices and schools, and shown on each home page" font-family="-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif"><title>How prices and schools are collected</title><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#44525f"/></marker></defs><style>.t{font-size:14px;font-weight:700;text-anchor:middle;fill:#14202b}.l{font-size:12px;text-anchor:middle;fill:#44525f}.z{font-size:13px;font-weight:700;fill:#566370}.e{font-size:12px;fill:#14202b;paint-order:stroke;stroke:#fff;stroke-width:4px}</style><rect width="1000" height="430" fill="#fff"/><rect x="25" y="40" width="205" height="100" rx="9" fill="#fff" stroke="#8795a1" stroke-width="1.5"/><text x="127.5" y="78.0" class="t">1. Queue homes</text><text x="127.5" y="95.0" class="l">new listings, best deals,</text><text x="127.5" y="112.0" class="l">recent cuts, then the rest</text><rect x="275" y="40" width="205" height="100" rx="9" fill="#e6f4ee" stroke="#0b6e4f" stroke-width="1.5"/><text x="377.5" y="78.0" class="t">2. Tonight&#x27;s quota</text><text x="377.5" y="95.0" class="l">300 first run, then 20;</text><text x="377.5" y="112.0" class="l">180 credits held back</text><rect x="525" y="40" width="205" height="100" rx="9" fill="#e8f1fd" stroke="#257de0" stroke-width="1.5"/><text x="627.5" y="78.0" class="t">3. API.SH property</text><text x="627.5" y="95.0" class="l">1 credit per home,</text><text x="627.5" y="112.0" class="l">each home only once</text><path d="M865 42.0L965.0 90L865 138.0L765.0 90Z" fill="#fff" stroke="#14202b" stroke-width="1.5"/><text x="865" y="87" class="t">Fields</text><text x="865" y="104" class="t">recognised?</text><path d="M230 90L273 90" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M480 90L523 90" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M730 90L763 90" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><rect x="775" y="190" width="180" height="80" rx="9" fill="#fdeaea" stroke="#b3261e" stroke-width="1.5"/><text x="865.0" y="226.5" class="t">Stop after 5 homes</text><text x="865.0" y="243.5" class="l">log the field names</text><path d="M865 138L865 188" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><text x="875" y="167" class="e" text-anchor="start">no</text><rect x="400" y="190" width="280" height="80" rx="9" fill="#fdf3dc" stroke="#b27a00" stroke-width="1.5"/><text x="540.0" y="226.5" class="t">4. data/details.json</text><text x="540.0" y="243.5" class="l">yes: prices and schools only, no agents</text><path d="M800 121L800 160L540 160L540 188" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><text x="700" y="154" class="e" text-anchor="middle">yes</text><rect x="25" y="320" width="290" height="85" rx="9" fill="#efebfc" stroke="#6a4ce2" stroke-width="1.5"/><text x="170.0" y="350.5" class="t">Price history</text><text x="170.0" y="367.5" class="l">recorded listings and sales, 10 years,</text><text x="170.0" y="384.5" class="l">over the Zillow area line</text><rect x="355" y="320" width="290" height="85" rx="9" fill="#efebfc" stroke="#6a4ce2" stroke-width="1.5"/><text x="500.0" y="350.5" class="t">Schools</text><text x="500.0" y="367.5" class="l">rating, level, distance, assigned;</text><text x="500.0" y="384.5" class="l">average used by the filter</text><rect x="685" y="320" width="290" height="85" rx="9" fill="#e6f4ee" stroke="#0b6e4f" stroke-width="1.5"/><text x="830.0" y="350.5" class="t">Price drops</text><text x="830.0" y="367.5" class="l">estimated dates replaced</text><text x="830.0" y="384.5" class="l">with recorded ones</text><path d="M460 270L460 295L170 295L170 318" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M500 270L500 318" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M620 270L620 295L830 295L830 318" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/></svg>
+</div>
+
+<h2 id="why">Why this source</h2>
+<div class="tw"><table>
+<tr><th>Free option</th><th>Free allowance</th><th>Fits a nightly site?</th></tr>
+<tr><td><b>API.SH</b> (used here)</td><td>1,000 credits a month; 1 credit returns up to 200 homes</td><td>Yes. Every area, every night, with credits left for price history and schools.</td></tr>
+<tr><td>RealtyAPI</td><td>250 requests a month</td><td>Tight. Five searches a night use at least 150 before extra pages.</td></tr>
+<tr><td>RentCast Developer plan</td><td>50 requests a month</td><td>Partly. Each area refreshes about every 3 days.</td></tr>
+<tr><td>Redfin "Download All" button</td><td>Free, up to 350 homes a file</td><td>No. You have to download each file by hand.</td></tr>
+<tr><td>HomeHarvest (open-source scraper)</td><td>Free</td><td>No. It queries Realtor.com directly, which blocks heavy use with 403 errors.</td></tr>
+</table></div>
+
+<h2 id="upgrade">Update an existing repo</h2>
+<p>Use this if the site is already running. For a new repo, skip to the next section. Run it from the folder that holds your clone:</p>
+<pre tabindex="0"><code>unzip home-listings-tracker-v2.3.0.zip -d /tmp/homewatch-2.3.0
+cd home-listings-tracker
+git pull
+cp -r /tmp/homewatch-2.3.0/home-listings-tracker/. .          # the /. also copies hidden files
+git add -A
+git commit -m &quot;Update to HomeWatch 2.3.0&quot;
+git push</code></pre>
+<p>Then open <b>Actions → Nightly listings → Run workflow</b> and run it with the boxes clear. No new secret is needed, and your collected listings and price history stay.</p>
+
+<h2 id="host">Host it on GitHub</h2>
+<h3>1. Get an API key</h3>
+<p>Create a free account at <a href="https://api.sh/realtor-api">api.sh</a>, confirm your email and create an API key. Don't add a card or turn on auto top-up; the site doesn't need either. Only one free account per person is allowed.</p>
+<h3>2. Create the repository and push the code</h3>
+<p>Create an empty <b>public</b> repository named <code>home-listings-tracker</code> at <a href="https://github.com/new">github.com/new</a>. On a free GitHub account, Pages works only for public repositories. Then:</p>
+<pre tabindex="0"><code>unzip home-listings-tracker-v2.3.0.zip
+cd home-listings-tracker
+git init -b main
+git add .
+git commit -m &quot;HomeWatch: nightly home listings site&quot;
+git remote add origin https://github.com/asvkarthick/home-listings-tracker.git
+git push -u origin main</code></pre>
+<h3>3. Add the key as a secret</h3>
+<p>In the repository, open <b>Settings → Secrets and variables → Actions → New repository secret</b>. Name it <code>APISH_KEY</code> and paste the key. Never put the key in a file, because the repository is public.</p>
+<h3>4. Turn on Pages</h3>
+<p>Open <b>Settings → Pages</b>. Under <b>Build and deployment</b>, set <b>Source</b> to <b>GitHub Actions</b>.</p>
+<h3>5. Publish a demo first (optional)</h3>
+<p>Open <b>Actions → Nightly listings → Run workflow</b>, tick the demo box and run it. This checks that Pages works without using any API requests. The demo data isn't committed, and the next real run replaces it.</p>
+<h3>6. Run it for real</h3>
+<p>Run the workflow again with both boxes clear. The first run fetches every area. When it finishes, the site is at <code>https://asvkarthick.github.io/home-listings-tracker/</code>. After that it runs every night at 09:23 UTC, which is 1:23 am in winter and 2:23 am in summer. GitHub can start scheduled runs late.</p>
+<h3>The same steps with the GitHub CLI</h3>
+<p>After <code>git commit</code> in step 2, run these instead of steps 2 to 6:</p>
+<pre tabindex="0"><code>gh repo create asvkarthick/home-listings-tracker --public --source=. --push
+gh secret set APISH_KEY                      # paste the key when asked
+gh api -X POST repos/asvkarthick/home-listings-tracker/pages -f build_type=workflow
+gh workflow run nightly.yml                         # add -f demo=true for the demo
+gh run watch</code></pre>
+
+<h2 id="local">Run it locally</h2>
+<p>You need Python 3.10 or later. The project uses only the standard library; pytest is needed only for the tests.</p>
+<pre tabindex="0"><code>cd home-listings-tracker
+
+# 1. Tests: no network, no key
+python3 -m venv .venv &amp;&amp; source .venv/bin/activate      # Windows: .venv\Scripts\activate
+pip install -r requirements-dev.txt
+python -m pytest -q                                      # 42 passed
+
+# 2. Demo site with invented homes
+python -m homewatch demo                                 # writes demo-data/
+python -m homewatch site --data demo-data --out site
+python -m http.server -d site 8000                       # open http://localhost:8000
+
+# 3. Real listings
+export APISH_KEY=your-key                         # PowerShell: $env:APISH_KEY=&quot;your-key&quot;
+python -m homewatch fetch                                # uses about 320 credits the first time
+python -m homewatch site
+python -m http.server -d site 8000</code></pre>
+<p>Local runs count in <code>data/api_usage_apish.json</code>. If you fetch locally, commit and push <code>data/</code> so the nightly job knows about those requests.</p>
+<div class="tw"><table>
+<tr><th>Command</th><th>What it does</th></tr>
+<tr><td><code>python -m homewatch fetch</code></td><td>Refreshes the areas that are due and updates <code>data/</code>. <code>--details 50</code> sets how many homes to look up for prices and schools; <code>--details 0</code> skips them.</td></tr>
+<tr><td><code>python -m homewatch site</code></td><td>Builds the website into <code>site/</code>.</td></tr>
+<tr><td><code>python -m homewatch demo</code></td><td>Simulates 75 nights of invented homes.</td></tr>
+<tr><td><code>python -m homewatch status</code></td><td>Shows how old each area's data is. Fails if any is over 3 days old.</td></tr>
+</table></div>
+
+<h2 id="cost">Credits and cost</h2>
+<p>The cost is $0 on API.SH's 1,000 free credits a month.</p>
+<div class="tw"><table>
+<tr><th>Item</th><th>Credits</th></tr>
+<tr><td>Nightly search of all areas</td><td>About 7 a night, 220 a month</td></tr>
+<tr><td>Price history and schools, first run</td><td>300, once</td></tr>
+<tr><td>Price history and schools, after that</td><td>20 a night, 620 a month</td></tr>
+</table></div>
+<p>Homes are looked up in this order: new listings, best deals, recent price cuts, then the rest. The six areas get about 18 new listings a day, so 20 a night mostly keeps up with those, and the older homes fill in slowly. The code always holds back 180 credits so the nightly listings keep working.</p>
+<p><b>To fill every home sooner,</b> buy a one-time $1 top-up (500 credits) at API.SH, then use <b>Run workflow</b> and enter <code>500</code> in the "Homes to look up" box. This is optional. Leave auto top-up off so nothing else is charged.</p>
+<p>The settings are <code>details_first_run</code>, <code>details_per_night</code> and <code>credit_reserve</code> in <code>config.json</code>. The last line of the fetch log shows how many credits API.SH says are left.</p>
+
+<h2 id="rentcast">Switch to RentCast later</h2>
+<p>RentCast has no school data, so homes found after a switch would have no schools or 10-year prices. Details already collected are kept.</p>
+<ol>
+<li>In <code>config.json</code>, change <code>"source": "apish"</code> to <code>"source": "rentcast"</code>.</li>
+<li>Add a <code>RENTCAST_API_KEY</code> secret, and activate a plan at <a href="https://app.rentcast.io/app/api">app.rentcast.io/app/api</a>. Without an active plan, even the free one, RentCast answers with a 403.</li>
+<li>On a paid plan, raise <code>monthly_request_limit</code> under <code>rentcast</code> from 48 to 160 or more to refresh every area nightly.</li>
+</ol>
+<p>The next run refreshes every area and keeps the price history. Switching back works the same way.</p>
+
+<h2 id="arch">Architecture</h2>
+<p>There is no server and no database. GitHub Actions does the work, the repository stores the data, and GitHub Pages serves plain files. The same diagrams are separate SVG files in <code>docs/diagrams/</code>.</p>
+<h3>Overall architecture</h3><div class="dg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 560" role="img" aria-label="Two data sources feed a nightly GitHub Actions job, which commits data to the repository and deploys a static site to GitHub Pages" font-family="-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif"><title>Overall architecture</title><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#44525f"/></marker></defs><style>.t{font-size:14px;font-weight:700;text-anchor:middle;fill:#14202b}.l{font-size:12px;text-anchor:middle;fill:#44525f}.z{font-size:13px;font-weight:700;fill:#566370}.e{font-size:12px;fill:#14202b;paint-order:stroke;stroke:#fff;stroke-width:4px}</style><rect width="1000" height="560" fill="#fff"/><rect x="15" y="15" width="200" height="530" rx="14" fill="#f6f8fa" stroke="#cfd7df"/><text x="29" y="38" class="z">Sources</text><rect x="265" y="15" width="440" height="530" rx="14" fill="#f6f8fa" stroke="#cfd7df"/><text x="279" y="38" class="z">GitHub Actions, every night</text><rect x="755" y="15" width="230" height="530" rx="14" fill="#f6f8fa" stroke="#cfd7df"/><text x="769" y="38" class="z">GitHub Pages</text><rect x="30" y="60" width="170" height="90" rx="9" fill="#e8f1fd" stroke="#257de0" stroke-width="1.5"/><text x="115.0" y="93.0" class="t">API.SH (free)</text><text x="115.0" y="110.0" class="l">homes for sale, sale</text><text x="115.0" y="127.0" class="l">history, schools</text><rect x="30" y="225" width="170" height="90" rx="9" fill="#e8f1fd" stroke="#257de0" stroke-width="1.5"/><text x="115.0" y="258.0" class="t">Zillow Research</text><text x="115.0" y="275.0" class="l">home value index</text><text x="115.0" y="292.0" class="l">monthly CSV</text><rect x="30" y="425" width="170" height="90" rx="9" fill="#fff" stroke="#8795a1" stroke-width="1.5"/><text x="115.0" y="466.5" class="t">Repository secret</text><text x="115.0" y="483.5" class="l">APISH_KEY</text><rect x="285" y="60" width="185" height="90" rx="9" fill="#e6f4ee" stroke="#0b6e4f" stroke-width="1.5"/><text x="377.5" y="93.0" class="t">apish.py, details.py</text><text x="377.5" y="110.0" class="l">search, then one</text><text x="377.5" y="127.0" class="l">lookup per home</text><rect x="285" y="225" width="185" height="90" rx="9" fill="#e6f4ee" stroke="#0b6e4f" stroke-width="1.5"/><text x="377.5" y="258.0" class="t">zhvi.py</text><text x="377.5" y="275.0" class="l">city series, then ZIP</text><text x="377.5" y="292.0" class="l">checked weekly</text><rect x="515" y="60" width="175" height="90" rx="9" fill="#e6f4ee" stroke="#0b6e4f" stroke-width="1.5"/><text x="602.5" y="93.0" class="t">store.py</text><text x="602.5" y="110.0" class="l">sort into areas</text><text x="602.5" y="127.0" class="l">record price changes</text><rect x="515" y="225" width="175" height="90" rx="9" fill="#e6f4ee" stroke="#0b6e4f" stroke-width="1.5"/><text x="602.5" y="258.0" class="t">analytics.py</text><text x="602.5" y="275.0" class="l">deal score</text><text x="602.5" y="292.0" class="l">nightly medians</text><rect x="515" y="425" width="175" height="90" rx="9" fill="#e6f4ee" stroke="#0b6e4f" stroke-width="1.5"/><text x="602.5" y="458.0" class="t">site.py</text><text x="602.5" y="475.0" class="l">joins data and</text><text x="602.5" y="492.0" class="l">page templates</text><rect x="285" y="425" width="185" height="90" rx="9" fill="#fdf3dc" stroke="#b27a00" stroke-width="1.5"/><text x="377.5" y="458.0" class="t">data/ in the repo</text><text x="377.5" y="475.0" class="l">listings, details, trends</text><text x="377.5" y="492.0" class="l">committed each night</text><rect x="770" y="425" width="200" height="90" rx="9" fill="#efebfc" stroke="#6a4ce2" stroke-width="1.5"/><text x="870.0" y="458.0" class="t">Static files</text><text x="870.0" y="475.0" class="l">index.html, app.js</text><text x="870.0" y="492.0" class="l">data/site.js</text><rect x="770" y="225" width="200" height="90" rx="9" fill="#efebfc" stroke="#6a4ce2" stroke-width="1.5"/><text x="870.0" y="258.0" class="t">Your browser</text><text x="870.0" y="275.0" class="l">filters, charts and</text><text x="870.0" y="292.0" class="l">home details</text><path d="M200 105L283 105" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M200 270L283 270" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M470 105L513 105" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M602 150L602 223" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M560 315L560 370L420 370L420 423" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M340 315L340 423" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M470 470L513 470" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M645 315L645 423" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M690 470L768 470" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><text x="729" y="462" class="e" text-anchor="middle">deploy</text><path d="M870 425L870 317" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M200 470L245 470L245 125L283 125" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)" stroke-dasharray='5 4'/></svg>
+</div>
+<h3>What happens each night</h3><div class="dg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 420" role="img" aria-label="The nightly job loads the budget, picks areas, fetches, merges, commits, builds and deploys, with failures keeping the last good data" font-family="-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif"><title>What happens each night</title><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#44525f"/></marker></defs><style>.t{font-size:14px;font-weight:700;text-anchor:middle;fill:#14202b}.l{font-size:12px;text-anchor:middle;fill:#44525f}.z{font-size:13px;font-weight:700;fill:#566370}.e{font-size:12px;fill:#14202b;paint-order:stroke;stroke:#fff;stroke-width:4px}</style><rect width="1000" height="420" fill="#fff"/><rect x="25" y="40" width="205" height="90" rx="9" fill="#fff" stroke="#8795a1" stroke-width="1.5"/><text x="127.5" y="73.0" class="t">1. Start</text><text x="127.5" y="90.0" class="l">1:23 am PST</text><text x="127.5" y="107.0" class="l">or Run workflow</text><rect x="270" y="40" width="205" height="90" rx="9" fill="#e6f4ee" stroke="#0b6e4f" stroke-width="1.5"/><text x="372.5" y="73.0" class="t">2. Check budget</text><text x="372.5" y="90.0" class="l">requests used</text><text x="372.5" y="107.0" class="l">this month</text><path d="M230 85L268 85" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><rect x="515" y="40" width="205" height="90" rx="9" fill="#e6f4ee" stroke="#0b6e4f" stroke-width="1.5"/><text x="617.5" y="73.0" class="t">3. Pick areas</text><text x="617.5" y="90.0" class="l">never fetched first,</text><text x="617.5" y="107.0" class="l">then the stalest</text><path d="M475 85L513 85" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><rect x="760" y="40" width="205" height="90" rx="9" fill="#e8f1fd" stroke="#257de0" stroke-width="1.5"/><text x="862.5" y="73.0" class="t">4. Call API.SH</text><text x="862.5" y="90.0" class="l">one query per city</text><text x="862.5" y="107.0" class="l">or ZIP code</text><path d="M720 85L758 85" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M862 175.0L957.0 215L862 255.0L767.0 215Z" fill="#fff" stroke="#14202b" stroke-width="1.5"/><text x="862" y="212" class="t">Complete</text><text x="862" y="229" class="t">result?</text><path d="M862 130L862 173" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><rect x="515" y="170" width="205" height="90" rx="9" fill="#fdeaea" stroke="#b3261e" stroke-width="1.5"/><text x="617.5" y="211.5" class="t">Keep last good data</text><text x="617.5" y="228.5" class="l">mark the area failed</text><path d="M767 215L722 215" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><text x="745" y="207" class="e" text-anchor="middle">no</text><rect x="760" y="310" width="205" height="90" rx="9" fill="#fdf3dc" stroke="#b27a00" stroke-width="1.5"/><text x="862.5" y="343.0" class="t">5. Merge</text><text x="862.5" y="360.0" class="l">new, cut or gone, then</text><text x="862.5" y="377.0" class="l">look up 20 homes</text><path d="M862 255L862 308" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><text x="872" y="285" class="e" text-anchor="start">yes</text><rect x="515" y="310" width="205" height="90" rx="9" fill="#fdf3dc" stroke="#b27a00" stroke-width="1.5"/><text x="617.5" y="343.0" class="t">6. Commit data/</text><text x="617.5" y="360.0" class="l">prices, trends,</text><text x="617.5" y="377.0" class="l">request count</text><path d="M760 355L722 355" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M617 260L617 308" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><rect x="270" y="310" width="205" height="90" rx="9" fill="#efebfc" stroke="#6a4ce2" stroke-width="1.5"/><text x="372.5" y="351.5" class="t">7. Build and deploy</text><text x="372.5" y="368.5" class="l">site goes live</text><path d="M515 355L477 355" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><rect x="25" y="310" width="205" height="90" rx="9" fill="#fff" stroke="#8795a1" stroke-width="1.5"/><text x="127.5" y="343.0" class="t">8. Check age</text><text x="127.5" y="360.0" class="l">red run and email if an</text><text x="127.5" y="377.0" class="l">area is over 3 days old</text><path d="M270 355L232 355" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/></svg>
+</div>
+<p>An area is updated only when every page of its result arrives. A partial result, or one that suddenly loses most of its homes, is rejected, so an outage can't make homes look sold.</p>
+<h3>How price drops are found</h3><div class="dg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 500" role="img" aria-label="Each listing is compared with its stored price; decreases are dated and feed the filter and the deal score" font-family="-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif"><title>How a price drop is found</title><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#44525f"/></marker></defs><style>.t{font-size:14px;font-weight:700;text-anchor:middle;fill:#14202b}.l{font-size:12px;text-anchor:middle;fill:#44525f}.z{font-size:13px;font-weight:700;fill:#566370}.e{font-size:12px;fill:#14202b;paint-order:stroke;stroke:#fff;stroke-width:4px}</style><rect width="1000" height="500" fill="#fff"/><rect x="25" y="40" width="190" height="80" rx="9" fill="#e8f1fd" stroke="#257de0" stroke-width="1.5"/><text x="120.0" y="76.5" class="t">Home from the API</text><text x="120.0" y="93.5" class="l">id and price today</text><path d="M330 38.0L415.0 80L330 122.0L245.0 80Z" fill="#fff" stroke="#14202b" stroke-width="1.5"/><text x="330" y="85" class="t">Seen before?</text><path d="M215 80L243 80" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><rect x="510" y="40" width="230" height="80" rx="9" fill="#fdf3dc" stroke="#b27a00" stroke-width="1.5"/><text x="625.0" y="68.0" class="t">Start a price history</text><text x="625.0" y="85.0" class="l">plus an earlier cut,</text><text x="625.0" y="102.0" class="l">if the source reports one</text><path d="M415 80L508 80" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><text x="460" y="72" class="e" text-anchor="middle">no</text><path d="M330 170.0L425.0 215L330 260.0L235.0 215Z" fill="#fff" stroke="#14202b" stroke-width="1.5"/><text x="330" y="212" class="t">Price</text><text x="330" y="229" class="t">changed?</text><path d="M330 122L330 168" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><text x="340" y="148" class="e" text-anchor="start">yes</text><rect x="25" y="175" width="170" height="80" rx="9" fill="#fff" stroke="#8795a1" stroke-width="1.5"/><text x="110.0" y="211.5" class="t">Update the listing</text><text x="110.0" y="228.5" class="l">no new price row</text><path d="M235 215L197 215" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><text x="216" y="207" class="e" text-anchor="middle">no</text><rect x="510" y="175" width="230" height="80" rx="9" fill="#fdf3dc" stroke="#b27a00" stroke-width="1.5"/><text x="625.0" y="211.5" class="t">Add date and price</text><text x="625.0" y="228.5" class="l">to the price history</text><path d="M425 215L508 215" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><text x="465" y="207" class="e" text-anchor="middle">yes</text><path d="M625 120L625 173" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M625 293.0L710.0 335L625 377.0L540.0 335Z" fill="#fff" stroke="#14202b" stroke-width="1.5"/><text x="625" y="332" class="t">Lower than</text><text x="625" y="349" class="t">before?</text><path d="M625 255L625 291" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><rect x="805" y="295" width="170" height="80" rx="9" fill="#fff" stroke="#8795a1" stroke-width="1.5"/><text x="890.0" y="331.5" class="t">Price raise</text><text x="890.0" y="348.5" class="l">shown in history</text><path d="M710 335L803 335" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><text x="755" y="327" class="e" text-anchor="middle">no</text><rect x="300" y="295" width="190" height="80" rx="9" fill="#e6f4ee" stroke="#0b6e4f" stroke-width="1.5"/><text x="395.0" y="323.0" class="t">Price cut</text><text x="395.0" y="340.0" class="l">% below highest price</text><text x="395.0" y="357.0" class="l">date it was noticed</text><path d="M540 335L492 335" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><text x="516" y="327" class="e" text-anchor="middle">yes</text><rect x="25" y="295" width="190" height="80" rx="9" fill="#efebfc" stroke="#6a4ce2" stroke-width="1.5"/><text x="120.0" y="331.5" class="t">Price drops tab</text><text x="120.0" y="348.5" class="l">and the cut filters</text><path d="M300 335L217 335" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><rect x="300" y="410" width="190" height="70" rx="9" fill="#efebfc" stroke="#6a4ce2" stroke-width="1.5"/><text x="395.0" y="441.5" class="t">Deal score</text><text x="395.0" y="458.5" class="l">30 of 100 points</text><path d="M395 375L395 408" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/></svg>
+</div>
+<h3>Five searches cover six areas</h3><div class="dg"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 440" role="img" aria-label="Five searches are sorted into six areas; River Islands is split out of Lathrop" font-family="-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif"><title>Five searches cover six areas</title><defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#44525f"/></marker></defs><style>.t{font-size:14px;font-weight:700;text-anchor:middle;fill:#14202b}.l{font-size:12px;text-anchor:middle;fill:#44525f}.z{font-size:13px;font-weight:700;fill:#566370}.e{font-size:12px;fill:#14202b;paint-order:stroke;stroke:#fff;stroke-width:4px}</style><rect width="1000" height="440" fill="#fff"/><rect x="15" y="15" width="280" height="410" rx="14" fill="#f6f8fa" stroke="#cfd7df"/><text x="29" y="38" class="z">Searches</text><rect x="370" y="15" width="250" height="410" rx="14" fill="#f6f8fa" stroke="#cfd7df"/><text x="384" y="38" class="z">Sorting rules, in order</text><rect x="695" y="15" width="290" height="410" rx="14" fill="#f6f8fa" stroke="#cfd7df"/><text x="709" y="38" class="z">Areas on the site</text><rect x="35" y="55" width="240" height="50" rx="9" fill="#e8f1fd" stroke="#257de0" stroke-width="1.5"/><text x="155.0" y="85.0" class="t">ZIP code: 95391</text><path d="M275 80L388 80" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><rect x="35" y="130" width="240" height="50" rx="9" fill="#e8f1fd" stroke="#257de0" stroke-width="1.5"/><text x="155.0" y="160.0" class="t">City: Lathrop</text><path d="M275 155L388 155" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><rect x="35" y="205" width="240" height="50" rx="9" fill="#e8f1fd" stroke="#257de0" stroke-width="1.5"/><text x="155.0" y="235.0" class="t">City: Tracy</text><path d="M275 230L388 230" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><rect x="35" y="280" width="240" height="50" rx="9" fill="#e8f1fd" stroke="#257de0" stroke-width="1.5"/><text x="155.0" y="310.0" class="t">City: Manteca</text><path d="M275 305L388 305" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><rect x="35" y="355" width="240" height="50" rx="9" fill="#e8f1fd" stroke="#257de0" stroke-width="1.5"/><text x="155.0" y="385.0" class="t">City: Livermore</text><path d="M275 380L388 380" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><rect x="390" y="55" width="210" height="50" rx="9" fill="#e6f4ee" stroke="#0b6e4f" stroke-width="1.5"/><text x="495.0" y="85.0" class="t">1. ZIP is 95391</text><rect x="390" y="130" width="210" height="60" rx="9" fill="#e6f4ee" stroke="#0b6e4f" stroke-width="1.5"/><text x="495.0" y="156.5" class="t">2. Inside the map outline</text><text x="495.0" y="173.5" class="l">or on a listed street</text><rect x="390" y="215" width="210" height="190" rx="9" fill="#e6f4ee" stroke="#0b6e4f" stroke-width="1.5"/><text x="495.0" y="281.0" class="t">3. City name</text><text x="495.0" y="298.0" class="l">Lathrop, Tracy, Manteca</text><text x="495.0" y="315.0" class="l">or Livermore</text><text x="495.0" y="332.0" class="l"></text><text x="495.0" y="349.0" class="l">Anything else is dropped</text><rect x="715" y="50" width="250" height="48" rx="9" fill="#efebfc" stroke="#6a4ce2" stroke-width="1.5"/><text x="840.0" y="79.0" class="t">Mountain House</text><rect x="715" y="112" width="250" height="48" rx="9" fill="#efebfc" stroke="#6a4ce2" stroke-width="1.5"/><text x="840.0" y="141.0" class="t">River Islands</text><rect x="715" y="174" width="250" height="48" rx="9" fill="#efebfc" stroke="#6a4ce2" stroke-width="1.5"/><text x="840.0" y="203.0" class="t">Lathrop</text><rect x="715" y="236" width="250" height="48" rx="9" fill="#efebfc" stroke="#6a4ce2" stroke-width="1.5"/><text x="840.0" y="265.0" class="t">Tracy</text><rect x="715" y="298" width="250" height="48" rx="9" fill="#efebfc" stroke="#6a4ce2" stroke-width="1.5"/><text x="840.0" y="327.0" class="t">Manteca</text><rect x="715" y="360" width="250" height="48" rx="9" fill="#efebfc" stroke="#6a4ce2" stroke-width="1.5"/><text x="840.0" y="389.0" class="t">Livermore</text><path d="M600 75L713 75" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M600 145L713 145" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M495 190L495 213" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><text x="503" y="206" class="e" text-anchor="start">no match</text><path d="M600 235L660 235L660 198L713 198" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M600 260L713 260" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M600 322L713 322" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/><path d="M600 384L713 384" fill="none" stroke="#44525f" stroke-width="1.6" marker-end="url(#a)"/></svg>
+</div>
+<p>"River Island" is River Islands, a planned community inside the City of Lathrop, so no API lists it as a city. The site picks it out of the Lathrop results with a map outline. The outline is approximate: compare a few homes on a map and adjust <code>polygon</code> or <code>streets</code> in <code>config.json</code> if any land in the wrong area.</p>
+
+<h2 id="features">What the site shows</h2>
+<div class="tw"><table>
+<tr><th>Part</th><th>What it does</th></tr>
+<tr><td>Overall trend</td><td>One line for the chosen area or all areas: typical home value (years of history), median asking price, homes for sale, or share with a price cut.</td></tr>
+<tr><td>Price range</td><td>Minimum and maximum price.</td></tr>
+<tr><td>Price drops</td><td>Dropped in the last 7, 14, 30 or 90 days, and cut by at least 2%, 5% or 10%.</td></tr>
+<tr><td>From peak</td><td>How far each home is below its highest recorded price in 10 years, with a 5% to 20%+ filter. The trend card and the area table show the same for the whole market.</td></tr>
+<tr><td>Other filters</td><td>School rating, beds, baths, size, type, new or resale, time on market, HOA, and search.</td></tr>
+<tr><td>Deal score</td><td>1 to 5, from value for size (45), price cuts (30), time on market (15) and HOA cost (10), with A+ to F grades. It compares asking prices only and isn't an appraisal.</td></tr>
+<tr><td>Schools</td><td>Name, level, rating and distance for each home, an average column, and a minimum rating filter.</td></tr>
+<tr><td>Home details</td><td>10-year price chart and table, schools, facts, grades, and links to search Zillow, Redfin and Google Maps for the address. Each home links to its Realtor.com page. Photos aren't copied because they belong to their owners.</td></tr>
+<tr><td>Trends by area</td><td>Four charts comparing the areas, plus a table.</td></tr>
+</table></div>
+<p>Filters are kept in the page address, so you can bookmark a search such as Tracy homes under $800,000 with a recent cut.</p>
+
+<h2 id="config">Settings</h2>
+<p>Everything is in <code>config.json</code>.</p>
+<div class="tw"><table>
+<tr><th>Setting</th><th>Meaning</th></tr>
+<tr><td><code>source</code></td><td><code>apish</code> or <code>rentcast</code>. Each has its own limits under <code>sources</code>.</td></tr>
+<tr><td><code>areas</code>, <code>queries</code></td><td>The areas on the site and the API searches that feed them. To add a city, add one entry to each and a colour named <code>--a-your-key</code> in <code>style.css</code>.</td></tr>
+<tr><td><code>price_min</code>, <code>price_max</code></td><td>Homes outside this range are never stored. Keep it wide and use the filters on the site to narrow down.</td></tr>
+<tr><td><code>property_types</code></td><td>Home types to include, in each source's own names. Land is left out.</td></tr>
+<tr><td><code>monthly_request_limit</code>, <code>billing_day</code></td><td>Your request cap and the day of the month your allowance resets.</td></tr>
+<tr><td><code>score_weights</code></td><td>Weights of the four deal score factors.</td></tr>
+</table></div>
+<p>The run time is the <code>cron</code> line in <code>.github/workflows/nightly.yml</code>, in UTC.</p>
+
+<h2 id="files">Files</h2>
+<pre tabindex="0"><code>home-listings-tracker/
+├── README.md
+├── CHANGELOG.md                what changed in each version
+├── config.json                  areas, price limits, request budget, weights
+├── homewatch/
+│   ├── cli.py                   fetch, site, demo and status commands
+│   ├── config.py                settings and area sorting
+│   ├── api.py                   request budget, retries, area rotation
+│   ├── apish.py                 free source (default)
+│   ├── rentcast.py              RentCast source (optional)
+│   ├── sources.py               list of available sources
+│   ├── details.py               10-year prices and schools
+│   ├── store.py                 listings, price history, trend rows
+│   ├── zhvi.py                  Zillow Home Value Index download
+│   ├── analytics.py             price cuts, deal score, medians
+│   ├── demo.py                  invented market for the demo
+│   ├── site.py                  static site builder
+│   └── site_assets/             index.html, methodology.html, guide.html, app.js, style.css
+├── tests/test_homewatch.py      42 offline tests
+├── docs/guide.html              this guide
+├── docs/diagrams/               five SVG block diagrams
+├── examples/demo-site/          prebuilt demo: open index.html
+├── data/                        filled and committed by the nightly job
+└── .github/workflows/           nightly.yml, tests.yml</code></pre>
+
+<h2 id="trouble">Troubleshooting</h2>
+<div class="tw"><table>
+<tr><th>What you see</th><th>What to do</th></tr>
+<tr><td><code>APISH_KEY is not set</code></td><td>Add the secret in step 3. The name must match exactly.</td></tr>
+<tr><td><code>KeyError: 'source'</code> or <code>config.json is from an older version</code></td><td>Only part of the update was copied. Copy <code>config.json</code> and the hidden <code>.github</code> folder from the new download too.</td></tr>
+<tr><td><code>API.SH refused the request (HTTP 401)</code></td><td>The key is missing or wrong. Copy it again into the <code>APISH_KEY</code> secret.</td></tr>
+<tr><td><code>API.SH refused the request (HTTP 402)</code></td><td>The month's free credits are used up. The site keeps its last data and resumes after the reset.</td></tr>
+<tr><td><code>No price history or schools recognised</code></td><td>API.SH uses field names the code doesn't know. Only 5 credits were spent and the listings still updated. The warning lists the real names; add them to the name lists in <code>details.py</code>, or paste the warning to Claude.</td></tr>
+<tr><td>A home says "Not collected yet"</td><td>It is still in the queue. See <a href="#cost">Credits and cost</a>.</td></tr>
+<tr><td><code>unavailable after 3 tries</code></td><td>API.SH or Realtor.com is having trouble. The site keeps its last data and tries again the next night.</td></tr>
+<tr><td><code>the result is incomplete</code> or <code>unexpected response</code></td><td>The source returned less than it promised, or its format changed. If it lasts more than a night, compare <code>apish.py</code> with the <a href="https://api.sh/docs/realtor-search">API.SH search docs</a>.</td></tr>
+<tr><td><code>No listings in data/</code></td><td>The first fetch failed. The reason is in the Fetch listings step.</td></tr>
+<tr><td>Deploy fails with "Not Found"</td><td>Set the Pages source to GitHub Actions (step 4) and run again.</td></tr>
+<tr><td>Push is refused with a 403</td><td>Open Settings → Actions → General → Workflow permissions and choose read and write.</td></tr>
+<tr><td><code>zhvi: not updated</code></td><td>Zillow moved or blocked the file. Listings still update. Check the file names in <code>zhvi.py</code> against Zillow's data page.</td></tr>
+<tr><td>An area has far fewer homes than other sites show</td><td>Homes under contract, coming soon, and builders' floor plans are left out on purpose.</td></tr>
+<tr><td>The schedule stops</td><td>GitHub pauses schedules in public repositories after 60 days without activity. Nightly commits normally prevent this. Turn the workflow back on in the Actions tab.</td></tr>
+</table></div>
+
+<h2 id="sources">Sources and terms</h2>
+<ul>
+<li><b>Listings: API.SH.</b> Its <a href="https://api.sh/legal/terms">terms</a> let you store facts such as prices and addresses and show them to your users. They grant no rights to photos or descriptions, so this site stores neither. They name ratings as facts; school names and distances aren't mentioned either way. You are responsible for how you use the data.</li>
+<li><b>GreatSchools.</b> The ratings are its work and its name is credited on every home. If you make the site commercial, check its terms or license its own API.</li>
+<li><b>Realtor.com.</b> API.SH isn't affiliated with Realtor.com, whose own terms may restrict reuse of its listings. For a personal, low-traffic site you may accept that. Read both sets of terms before you promote the site or earn money from it. RentCast is the safer choice then, because its <a href="https://www.rentcast.io/terms-api">terms</a> license public display.</li>
+<li><b>Privacy.</b> Agent names, phones and emails are never stored. Pages ask search engines not to index them, but the committed <code>data/</code> folder is public.</li>
+<li><b>Home values: Zillow Research.</b> Free monthly CSV files from <a href="https://www.zillow.com/research/data/">zillow.com/research/data</a>, credited on the site.</li>
+</ul>
+<p>This is an educational project, not real estate, legal or financial advice.</p>
+
+<h2 id="prompt">Prompts</h2>
+<p>Claude generated this project from these requests, newest first. Drop from peak (version 2.3.0):</p>
+<pre class="pr" tabindex="0">Can you also add another column to add the price drop % from the peak price? This will help assess the market as well as deals.</pre>
+<p>10-year prices and schools (version 2.2.0):</p>
+<pre class="pr" tabindex="0">I would like to add the price of the house for the last 10 years if available. Also it would be great if we can add the schools and ratings of the schools this house is located at. Please implement this change. Add this prompt to the html file. Provide details on where the details are pulled from. Export the details to a new html file. Package the complete code with full execution steps including the html file in a single zip file.</pre>
+<p>Free listing source (version 2.0.0):</p>
+<pre class="pr" tabindex="0">I would like to use a free source for the listings initially before using paid service like rentcast. Could you change the implementation to use a source that is free? Export the details to a new html file. Package the complete code with full execution steps including the html file in a single zip file. Add this prompt to the html file.</pre>
+<p>Original request (version 1.0.0):</p>
+<pre class="pr" tabindex="0">I would like to pull the latest real estate listings in the following locations
+
+Mountain House, CA
+Tracy, CA
+Manteca, CA
+River Island, CA
+Lathrop, CA
+Livermore, CA
+
+I would like to build a static site something similar to https://asvkarthick.github.io/quant-rating-engine/
+Repo is available at https://github.com/asvkarthick/quant-rating-engine
+This site has to pull the latest listings based on price range, recent price drops and other factors
+It should also show the overall trend line
+The site should pull the data every night from the sources and update
+Provide block diagrams in SVG format for understanding the overall architecture
+Add this prompt to the html file
+Export the details to a new html file
+Package the complete code with full execution steps including the html file in a single zip file
+Provide details on how to host this in the github</pre>
+</main></body></html>

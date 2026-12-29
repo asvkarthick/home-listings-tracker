@@ -4,8 +4,11 @@
   "source": "apish",
   "sources": {
     "apish": {
-      "monthly_request_limit": 900,
+      "monthly_request_limit": 980,
       "max_age_days": 3,
+      "details_first_run": 300,
+      "details_per_night": 20,
+      "credit_reserve": 180,
       "billing_day": 1,
       "property_types": ["single_family", "condos", "townhomes", "multi_family", "mobile"]
     },

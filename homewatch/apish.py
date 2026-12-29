@@ -36,11 +36,19 @@ def to_record(h):
 class ApiSh(api.Client):
     NAME, LABEL = "API.SH", "Realtor.com data through API.SH"
     URL = "https://api.api.sh/realtor/v1/search"
+    PROPERTY_URL = "https://api.api.sh/realtor/v1/property"
     ENV, KEY_HEADER, KEY_PAGE = "APISH_KEY", "x-api-key", "https://api.sh"
     EMPTY = {"homes": [], "total": 0, "next_page": None}
     REFUSED = {401: "Check that the APISH_KEY secret holds the exact key.",
                402: "The free credits are used up. They come back at the next monthly reset; nothing was charged.",
                403: "Check your account at https://api.sh"}
+
+    def property(self, property_id):
+        """One home in full, including price history and schools. 1 credit."""
+        r = self._get({"property_id": property_id}, self.PROPERTY_URL)
+        if not isinstance(r, dict):
+            raise api.ApiError("API.SH returned an unexpected response")
+        return r
 
     def _search(self, query, **extra):
         params = {"location": query.get("zipCode") or f"{query['city']}, {query['state']}", "status": "for_sale",

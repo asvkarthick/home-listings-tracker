@@ -77,3 +77,21 @@ def demo_zhvi(areas, start, end: date, seed=7):
             y, m = (y + 1, 1) if m == 12 else (y, m + 1)
         series[a["key"]] = pts
     return {"series": series, "source": {k: "demo" for k in series}}
+
+
+def demo_property(h, end: date):
+    """An invented property reply: earlier sales and nearby schools."""
+    rng = random.Random(h["id"])
+    ev = [{"date": d, "event_name": "Listed" if i == 0 else "Price changed", "price": p} for i, (d, p) in enumerate(h["px"])]
+    if h["lt"] != "New Construction":
+        day, price = date.fromisoformat(h["ld"]), h["px"][0][1]
+        for _ in range(rng.choice([0, 1, 1, 2])):
+            day -= timedelta(days=rng.randint(900, 1900))
+            price = int(round(price * rng.uniform(.68, .88), -3))
+            ev += [{"date": day.isoformat(), "event_name": "Sold", "price": price},
+                   {"date": (day - timedelta(days=40)).isoformat(), "event_name": "Listed", "price": int(price * 1.01)}]
+    area = h["a"].replace("-", " ").title()
+    schools = [{"name": f"{area} Example {kind} {n} (demo)", "rating": 3 + (len(area) * n + len(kind)) % 7, "education_levels": [lv],
+                "distance_in_miles": round(rng.uniform(.2, 3.5), 1), "funding_type": "public", "assigned": n == 1}
+               for kind, lv in (("Elementary", "elementary"), ("Middle", "middle"), ("High", "high")) for n in (1, 2)]
+    return {"property_history": ev, "schools": schools}

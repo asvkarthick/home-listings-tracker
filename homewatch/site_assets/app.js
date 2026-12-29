@@ -11,7 +11,7 @@
               "How far the price has come down, with recent cuts counting more",
               "Longer on the market usually means more room to negotiate",
               "Monthly HOA fee relative to price; skipped when no fee is reported"];
-  var DEF = {area: "all", tab: "all", q: "", pmin: "", pmax: "", drop: "", cut: "", bd: "", ba: "", sf: "", ty: "", lt: "", dom: "", hoa: "", sort: "", asc: "", ovm: "zhvi", rg: "5Y"};
+  var DEF = {area: "all", tab: "all", q: "", pmin: "", pmax: "", drop: "", cut: "", bd: "", ba: "", sf: "", ty: "", lt: "", dom: "", hoa: "", sch: "", peak: "", sort: "", asc: "", ovm: "zhvi", rg: "5Y"};
   var S = Object.assign({}, DEF), shown = PAGE, hiddenAreas = {}, lastFocus = null;
   var TABSORT = {all: ["sc", false], drops: ["cd", false], "new": ["ld", false], deals: ["sc", false]};
 
@@ -78,8 +78,8 @@
         var px = X(t(p[0])).toFixed(1), py = Y(p[1]).toFixed(1);
         return i === 0 ? "M" + px + " " + py : o.step ? "H" + px + "V" + py : "L" + px + " " + py;
       }).join("");
-      g += '<path d="' + dd + '" fill="none" stroke="' + s.color + '" stroke-width="2" stroke-linejoin="round"/>';
-      if (o.dots) s.pts.forEach(function (p) { g += '<circle cx="' + X(t(p[0])) + '" cy="' + Y(p[1]) + '" r="4" fill="' + s.color + '" stroke="#fff" stroke-width="2"/>'; });
+      if (!s.dots) g += '<path d="' + dd + '" fill="none" stroke="' + s.color + '" stroke-width="2" stroke-linejoin="round"/>';
+      if (s.dots) s.pts.forEach(function (p) { g += '<circle cx="' + X(t(p[0])) + '" cy="' + Y(p[1]) + '" r="5" fill="' + s.color + '" stroke="#fff" stroke-width="2"/>'; });
     });
     box.innerHTML = '<svg viewBox="0 0 ' + W + " " + H + '" height="' + H + '" role="img" aria-label="' + esc(o.label) + '">' + g + '<g class="hv"></g></svg><div class="tip" hidden></div>';
     var svg = box.firstChild, hv = svg.querySelector(".hv"), tip = box.lastChild;
@@ -93,7 +93,7 @@
         .forEach(function (z) {
           iso = z.p[0];
           h += '<circle cx="' + X(tx) + '" cy="' + Y(z.p[1]) + '" r="4.5" fill="' + z.s.color + '" stroke="#fff" stroke-width="2"/>';
-          body += '<div><i class="sw" style="background:' + z.s.color + '"></i>' + esc(z.s.name) + "<b>" + o.val(z.p[1]) + "</b></div>";
+          body += '<div><i class="sw" style="background:' + z.s.color + '"></i>' + esc(z.s.name) + "<b>" + o.val(z.p[1]) + "</b></div>" + (z.p[2] ? "<div>" + esc(z.p[2]) + "</div>" : "");
         });
       hv.innerHTML = h; tip.innerHTML = "<strong>" + fmtD(iso, true) + "</strong>" + body; tip.hidden = false;
       var left = X(tx) * r.width / W;
@@ -128,6 +128,16 @@
   function clip(p, rg) { if (!p.length) return p; var end = t(p[p.length - 1][0]); return p.filter(function (q) { return end - t(q[0]) <= RANGES[rg] * 864e5; }); }
   function color(a) { return "var(--a-" + a + ")"; }
 
+  function areaPeak(a) {             /* highest point of the Zillow series, which starts in 2015 */
+    var z = zhviPts(a); if (z.length < 2) return null;
+    var top = z.reduce(function (b, p) { return p[1] > b[1] ? p : b; }), last = z[z.length - 1];
+    return {date: top[0], price: top[1], drop: 1 - last[1] / top[1]};
+  }
+  function mktPeak(a) {
+    var k = areaPeak(a); if (!k) return "";
+    return " The typical " + esc(NAME[a]) + " home is " + (k.drop > .0005 ? pct(k.drop) + " below its " + fmtD(k.date) + " peak." : "at its peak.");
+  }
+
   function overview() {
     var m = OV[S.ovm], area = S.area, borrowed = false;
     if (S.ovm === "zhvi" && !zhviPts(area).length && area === "river-islands") { area = "lathrop"; borrowed = true; }
@@ -138,6 +148,8 @@
       var a = p[0], b = p[p.length - 1], share = S.ovm === "cut_share_30d", ch = share ? (b[1] - a[1]) * 100 : (b[1] / a[1] - 1) * 100;
       h = "<b>" + m.val(b[1]) + "</b>" + (ch >= 0 ? "▲ " : "▼ ") + Math.abs(ch).toFixed(1) + (share ? " points" : "%") + " since " + fmtD(a[0], true);
     }
+    var k = S.ovm === "zhvi" && areaPeak(area);
+    if (k && h) h += '<div class="pk">' + (k.drop > .0005 ? "<b>▼ " + pct(k.drop) + "</b> from its peak of " + usd(k.price) + " in " + fmtD(k.date) : "At its highest value since 2015") + "</div>";
     $("ovh").innerHTML = h;
     $("ovr").innerHTML = Object.keys(RANGES).filter(function (r) { return S.ovm !== "zhvi" || RANGES[r] > 300; }).map(function (r) { return '<button data-r="' + r + '" class="' + (r === S.rg ? "on" : "") + '" aria-pressed="' + (r === S.rg) + '">' + r + "</button>"; }).join("");
     lineChart($("ovp"), [{name: NAME[area], color: "var(--accent)", pts: p}], Object.assign({h: 230, label: m.name + " trend, " + NAME[area],
@@ -154,10 +166,10 @@
       var m = el.dataset.m;
       lineChart(el, ks.filter(function (k) { return !hiddenAreas[k]; }).map(function (k) { return {name: NAME[k], color: color(k), pts: m === "zhvi" ? clip(pts(k, m), "5Y") : pts(k, m)}; }), Object.assign({label: OV[m].name + " by area"}, OV[m]));
     });
-    var head = ["Area", "Homes for sale", "Median price", "Median $/sq ft", "Median days listed", "New in 7 days", "Cut in 30 days", "Typical value", "1-year change", "Updated"];
+    var head = ["Area", "Homes for sale", "Median price", "Median $/sq ft", "Median days listed", "New in 7 days", "Cut in 30 days", "Typical value", "1-year change", "From peak", "Updated"];
     $("cmp").innerHTML = "<thead><tr>" + head.map(function (h, i) { return '<th class="' + (i ? "num" : "") + '">' + h + "</th>"; }).join("") + "</tr></thead><tbody>" + D.areas.map(function (a) {
-      var s = summary(D.homes.filter(function (h) { return h.a === a.key; })), z = zhviPts(a.key), l = z[z.length - 1], y = l && z[z.length - 13];
-      var c = [num(s.n), usd(s.price), usd(s.ppsf), num(s.dom == null ? null : Math.round(s.dom)), num(s.fresh), s.n ? pct(s.cuts / s.n, 0) : "–", l ? usd(l[1]) : "–", y ? (l[1] >= y[1] ? "+" : "") + pct(l[1] / y[1] - 1) : "–", a.asof ? fmtD(a.asof) : "not yet"];
+      var s = summary(D.homes.filter(function (h) { return h.a === a.key; })), z = zhviPts(a.key), l = z[z.length - 1], y = l && z[z.length - 13], k = areaPeak(a.key);
+      var c = [num(s.n), usd(s.price), usd(s.ppsf), num(s.dom == null ? null : Math.round(s.dom)), num(s.fresh), s.n ? pct(s.cuts / s.n, 0) : "–", l ? usd(l[1]) : "–", y ? (l[1] >= y[1] ? "+" : "") + pct(l[1] / y[1] - 1) : "–", k ? (k.drop > .0005 ? "▼ " + pct(k.drop) + " (" + fmtD(k.date) + ")" : "At peak") : "–", a.asof ? fmtD(a.asof) : "not yet"];
       return "<tr><td><b>" + esc(a.name) + "</b></td>" + c.map(function (v) { return '<td class="num">' + v + "</td>"; }).join("") + "</tr>";
     }).join("") + "</tbody>";
   }
@@ -178,13 +190,12 @@
   }
 
   /* ---------- table ---------- */
-  var COLS = [["ad", "Home"], ["a", "Area", "hide-sm"], ["p", "Price", "num"], ["cut", "Cut", "num", "Total drop from the highest price asked"], ["cd", "Last cut", "num hide-sm"],
+  var COLS = [["ad", "Home"], ["p", "Price", "num"], ["cut", "Cut", "num", "Drop from the highest asking price of the current listing"], ["pd", "From peak", "num hide-sm", "Drop from the highest price recorded for this home in the last 10 years, listed or sold"], ["cd", "Last cut", "num hide-sm"],
               ["ppsf", "$/sq ft", "num hide-sm"], ["bd", "Bd / ba", "num hide-sm"], ["sf", "Sq ft", "num hide-sm"], ["ld", "Days", "num hide-sm", "Days since listed"],
-              ["sc", "Score", "num", "1 to 5, compared with the other homes here"], ["g0", "Val", "gc hide-sm", FN[0]], ["g1", "Cut", "gc hide-sm", FN[1]], ["g2", "Time", "gc hide-sm", FN[2]], ["g3", "HOA", "gc hide-sm", FN[3]]];
+              ["sr", "Schools", "num hide-sm", "Average rating of one elementary, middle and high school"], ["sc", "Score", "num", "1 to 5, compared with the other homes here"], ["g0", "Val", "gc hide-sm", FN[0]], ["g1", "Cut", "gc hide-sm", FN[1]], ["g2", "Time", "gc hide-sm", FN[2]], ["g3", "HOA", "gc hide-sm", FN[3]]];
   function key(h, k) {
     if (k === "ppsf") return h.sf ? h.p / h.sf : null;
     if (k[0] === "g" && k.length === 2) return h.fp[+k[1]];
-    if (k === "a") return NAME[h.a];
     if (k === "cut") return h.cut || null;
     return h[k];
   }
@@ -204,6 +215,8 @@
       if (S.lt && (h.lt === "New Construction") !== (S.lt === "new")) return false;
       if (S.dom && (dom < 0 ? d >= -dom : d < dom)) return false;
       if (S.hoa && (h.hoa || 0) > +S.hoa) return false;
+      if (S.peak && !(h.pd >= +S.peak)) return false;
+      if (S.sch && !(h.sr >= +S.sch)) return false;
       return true;
     });
   }
@@ -225,50 +238,82 @@
     $("tbody").innerHTML = rows.slice(0, shown).map(function (h) {
       return '<tr data-id="' + esc(h.id) + '"><td><button class="ad">' + esc(h.ad + (h.un ? ", " + h.un : "")) + "</button>" + (h.lt === "New Construction" ? '<span class="tag">New build</span>' : h.lt && h.lt !== "Standard" ? '<span class="tag">' + esc(h.lt) + "</span>" : "") +
         "<small>" + esc(NAME[h.a] + " " + h.z) + (h.bd ? " · " + h.bd + " bd" : "") + (h.ba ? " · " + h.ba + " ba" : "") + "</small></td>" +
-        '<td class="hide-sm">' + esc(NAME[h.a]) + '</td><td class="num"><b>' + usd(h.p) + "</b></td>" +
+        '<td class="num"><b>' + usd(h.p) + "</b></td>" +
         '<td class="num">' + (h.cut > 0 ? '<span class="good">▼ ' + pct(h.cut) + "</span>" : "–") + "</td>" +
+        '<td class="num hide-sm">' + (h.pd == null ? '<span title="Price history not collected yet">–</span>' : h.pd > 0 ? '<span class="good" title="Peak ' + usd(h.pk[0]) + ", " + fmtD(h.pk[1], true) + '">▼ ' + pct(h.pd) + "</span>" : "At peak") + "</td>" +
         '<td class="num hide-sm">' + (h.cd ? when(h, h.cd) : "–") + '</td><td class="num hide-sm">' + (h.sf ? usd(h.p / h.sf) : "–") + "</td>" +
         '<td class="num hide-sm">' + (h.bd == null ? "–" : h.bd) + " / " + (h.ba == null ? "–" : h.ba) + '</td><td class="num hide-sm">' + num(h.sf) + '</td><td class="num hide-sm">' + ago(h.ld) + "</td>" +
+        '<td class="num hide-sm">' + (h.sr == null ? "–" : h.sr.toFixed(1)) + "</td>" +
         '<td class="num"><span class="badge" style="background:' + SCOL[h.sg] + '" title="' + h.sg + '">' + (h.sc == null ? "n/a" : h.sc.toFixed(2)) + "</span></td>" +
         h.g.map(function (x) { return '<td class="gc hide-sm">' + g(x) + "</td>"; }).join("") + "</tr>";
-    }).join("") || '<tr><td colspan="14" class="empty">No homes match these filters. Widen the price range or press Reset.</td></tr>';
+    }).join("") || '<tr><td colspan="15" class="empty">No homes match these filters. Widen the price range or press Reset.</td></tr>';
     $("more").hidden = rows.length <= shown;
   }
 
   /* ---------- details ---------- */
+  var LV = {E: "Elementary", M: "Middle", H: "High"};
+  function events(h) {          /* recorded history, plus changes this site saw after collecting it */
+    var ev = (h.ev || []).slice(), last = ev.length ? ev[ev.length - 1][0] : "";
+    h.px.forEach(function (p, i) { if (p[0] > last) ev.push([p[0], h.ev && ev.length ? "Price changed" : i ? "Price changed" : "Listed", p[1]]); });
+    return ev;
+  }
+  function historyRows(ev, h) {
+    return ev.map(function (e, i) {
+      var c = i ? e[2] / ev[i - 1][2] - 1 : null;
+      return "<tr><td>" + (e[0] === h.ax ? "About " : "") + fmtD(e[0], true) + "</td><td>" + esc(e[1]) + '</td><td class="num">' + usd(e[2]) + '</td><td class="num">' +
+        (!c ? "" : (c < 0 ? "▼ " : "▲ ") + pct(Math.abs(c))) + "</td></tr>";
+    }).reverse().join("");
+  }
+  function schoolsHtml(h) {
+    if (!h.s) return '<p class="sub">Not collected yet for this home.</p>';
+    if (!h.s.length) return '<p class="sub">No schools were listed for this home.</p>';
+    var any = h.s.some(function (x) { return x[2]; });
+    return "<table><tr><th>School</th><th>Level</th><th class=\"num\">Rating</th><th class=\"num\">Miles</th></tr>" + h.s.map(function (x) {
+      var s = D.schools[x[0]];
+      return "<tr><td><b>" + esc(s[0]) + "</b>" + (x[2] ? '<span class="tag">Assigned</span>' : "") + (s[3] && s[3] !== "public" ? "<small>" + esc(s[3][0].toUpperCase() + s[3].slice(1)) + "</small>" : "") + "</td><td>" +
+        (s[2].split("").map(function (c) { return LV[c]; }).join(", ") || "–") + '</td><td class="num"><b>' + (s[1] == null ? "Not rated" : s[1] + "/10") + '</b></td><td class="num">' + (x[1] == null ? "–" : x[1].toFixed(1)) + "</td></tr>";
+    }).join("") + '</table><p class="src">' + (any ? "Assigned schools are the ones Realtor.com links to this address. " : "These are nearby schools, not necessarily the assigned ones. ") +
+      "Confirm the attendance zone with the school district. Ratings are GreatSchools scores out of 10, as shown on Realtor.com, and lean heavily on test results.</p>";
+  }
   function openHome(id) {
     var h = D.homes.filter(function (x) { return x.id === id; })[0]; if (!h) return;
+    var ev = events(h), za = h.a === "river-islands" && !zhviPts(h.a).length ? "lathrop" : h.a;
     var full = h.ad + (h.un ? " " + h.un : "") + ", " + h.c + ", CA " + h.z, e = encodeURIComponent;
     var diff = h.ex ? h.p / h.ex - 1 : null;
     var F = [["Beds / baths", (h.bd == null ? "–" : h.bd) + " / " + (h.ba == null ? "–" : h.ba)], ["Size", h.sf ? num(h.sf) + " sq ft" : "–"], ["Price per sq ft", h.sf ? usd(h.p / h.sf) : "–"],
              ["Lot", h.lot ? num(h.lot) + " sq ft" : "–"], ["Built", h.yr || "–"], ["Type", h.ty || "–"], ["HOA", h.hoa ? usd(h.hoa) + "/mo" : "None reported"], ["Listed", fmtD(h.ld, true)]].concat(h.mls ? [["MLS number", h.mls]] : []);
-    var changes = h.px.map(function (p, i) { var c = i ? p[1] / h.px[i - 1][1] - 1 : null; return "<tr><td>" + (p[0] === h.ax ? "About " : "") + fmtD(p[0], true) + '</td><td class="num">' + usd(p[1]) + '</td><td class="num">' + (c == null ? "First price known" : '<span class="' + (c < 0 ? "good" : "bad") + '">' + (c < 0 ? "▼ " : "▲ ") + pct(Math.abs(c)) + "</span>") + "</td></tr>"; }).reverse().join("");
     $("detail").innerHTML = "<h2>" + esc(h.ad + (h.un ? ", " + h.un : "")) + '</h2><div class="sub">' + esc(h.c + ", CA " + h.z) + (h.a === "river-islands" ? " · River Islands" : "") + "</div>" +
-      '<div class="dhead"><span class="big">' + usd(h.p) + "</span>" + (h.cut > 0 ? '<span class="good">▼ ' + usd(h.hi - h.p) + " (" + pct(h.cut) + ") below its highest price</span>" : "") + "</div>" +
+      '<div class="dhead"><span class="big">' + usd(h.p) + "</span>" + (h.cut > 0 ? '<span class="good">▼ ' + usd(h.hi - h.p) + " (" + pct(h.cut) + ") below this listing's highest price</span>" : "") + "</div>" +
+      (h.pd == null ? "" : '<p class="sub">' + (h.pd > 0 ? "<b>" + pct(h.pd) + " below its 10-year peak</b> of " + usd(h.pk[0]) + " (" + esc(h.pk[2].toLowerCase()) + ", " + fmtD(h.pk[1], true) + ")." : "Now at its highest recorded price in 10 years.") + mktPeak(za) + "</p>") +
       '<div class="lk">' + (h.u ? [["View on Realtor.com", h.u]] : []).concat([["Search Zillow", "https://www.zillow.com/homes/" + e(full) + "_rb/"], ["Search Redfin", "https://www.google.com/search?q=" + e(full + " site:redfin.com")], ["Open map", "https://www.google.com/maps/search/?api=1&query=" + e(full)]]).map(function (l) { return '<a target="_blank" rel="noopener noreferrer" href="' + esc(l[1]) + '">' + l[0] + "</a>"; }).join("") + "</div>" +
       '<div class="facts">' + F.map(function (f) { return "<div><span>" + f[0] + "</span>" + esc(f[1]) + "</div>"; }).join("") + "</div>" +
       "<h3>Deal score</h3>" + (h.sc == null ? '<p class="sub">Not scored because the listing has no square footage.</p>' :
         '<div class="dhead" style="margin:4px 0"><span class="badge" style="background:' + SCOL[h.sg] + ';font-size:14px">' + h.sc.toFixed(2) + " · " + h.sg + "</span></div>" +
         '<p class="sub">Homes this size in ' + esc(NAME[h.a]) + " ask about " + usd(h.ex) + ". This one asks " + (Math.abs(diff) < .005 ? "about the same" : pct(Math.abs(diff)) + (diff < 0 ? " less" : " more")) + ".</p>") +
       "<table>" + FN.map(function (n, i) { return "<tr><td><b>" + n + "</b><small>" + FTXT[i] + "</small></td><td>" + g(h.g[i]) + '</td><td><span class="pbar" title="Percentile ' + (h.fp[i] == null ? "n/a" : h.fp[i]) + '"><i style="width:' + (h.fp[i] || 0) + '%"></i></span></td></tr>'; }).join("") + "</table>" +
-      '<h3>Price history</h3><div class="plot" id="pxp"></div><table>' + changes + "</table>" +
-      '<p class="src">Dates are when this site noticed each price.' + (h.of ? " Listed by " + esc(h.of) + "." : "") + " Last checked " + fmtD(h.ls, true) + ".</p>";
+      "<h3>Schools" + (h.sr == null ? "" : " (average " + h.sr.toFixed(1) + "/10)") + "</h3>" + schoolsHtml(h) +
+      '<h3>Price history, last 10 years</h3><div class="legend" style="margin:4px 0"><span><i class="sw" style="background:var(--accent);height:10px;width:10px;border-radius:5px"></i> This home</span><span><i class="sw" style="background:#8a97a3"></i> Typical home in ' + esc(NAME[za]) + '</span></div><div class="plot" id="pxp"></div><table>' + historyRows(ev, h) + "</table>" +
+      '<p class="src">' + (h.ev ? "Sales and listings recorded on Realtor.com, collected " + fmtD(h.dd, true) + ". Sales missing from public records can\'t be shown." : "Earlier sales haven\'t been collected yet for this home.") + ' The grey line is the Zillow Home Value Index for the whole area, not an estimate for this home.' + (h.of ? " Listed by " + esc(h.of) + "." : "") + " Last checked " + fmtD(h.ls, true) + ".</p>";
     lastFocus = document.activeElement;
     $("drawer").inert = false; $("drawer").classList.add("open"); $("shade").classList.add("open"); $("drawer").scrollTop = 0;
-    var line = h.px.slice(); if (line[line.length - 1][0] !== TODAY) line.push([TODAY, h.p]);
-    if (h.px.length > 1) lineChart($("pxp"), [{name: "Asking price", color: "var(--accent)", pts: line}], {h: 170, step: 1, axis: kAxis, val: usd, label: "Asking price over time"});
+    var from = t(TODAY) - 3652 * 864e5, keep = function (p) { return t(p[0]) >= from; };
+    lineChart($("pxp"), [{name: "Typical in " + NAME[za], color: "#8a97a3", pts: zhviPts(za).filter(keep)},
+      {name: "This home", color: "var(--accent)", dots: 1, pts: ev.filter(keep).map(function (e) { return [e[0], e[2], e[1]]; })}],
+      {h: 210, axis: kAxis, val: usd, label: "Recorded prices of this home and the typical home value in the area over 10 years", empty: "Only one price is known so far."});
     $("close").focus();
   }
   function closeHome() { $("drawer").classList.remove("open"); $("shade").classList.remove("open"); $("drawer").inert = true; if (lastFocus && lastFocus.isConnected) lastFocus.focus(); }
 
   /* ---------- wiring ---------- */
-  var FILT = ["q", "pmin", "pmax", "drop", "cut", "bd", "ba", "sf", "ty", "lt", "dom", "hoa"];
+  var FILT = ["q", "pmin", "pmax", "drop", "cut", "bd", "ba", "sf", "ty", "lt", "dom", "hoa", "sch", "peak"];
   function render() {
     writeHash();
     $("title").textContent = S.area === "all" ? "Homes for sale" : "Homes for sale in " + NAME[S.area];
     $("areas").innerHTML = [{key: "all", name: "All areas"}].concat(D.areas).map(function (a) { var n = a.key === "all" ? D.homes.length : D.homes.filter(function (h) { return h.a === a.key; }).length; return '<button data-a="' + a.key + '" class="' + (S.area === a.key ? "on" : "") + '" aria-pressed="' + (S.area === a.key) + '">' + esc(a.name) + " <small>" + num(n) + "</small></button>"; }).join("");
     var a = D.areas.filter(function (x) { return x.key === S.area; })[0], stale = D.areas.map(function (x) { return x.asof; }).filter(Boolean).sort();
     $("asof").textContent = a ? "Listings updated " + (a.asof ? fmtD(a.asof, true) : "never") : "Listings updated " + (stale[0] === stale[stale.length - 1] ? fmtD(TODAY, true) : "between " + fmtD(stale[0]) + " and " + fmtD(TODAY, true) + ", depending on the area");
+    var hs = inArea(), nd = hs.filter(function (h) { return h.s; }).length;
+    $("cov").textContent = nd < hs.length ? "Schools and 10-year prices collected for " + num(nd) + " of " + plural(hs.length, "home") + ". More are added every night." : "";
     $("anote").textContent = a ? a.note : "";
     document.querySelectorAll("#tabs button").forEach(function (b) { b.classList.toggle("on", b.dataset.tab === S.tab); b.setAttribute("role", "tab"); b.setAttribute("aria-selected", b.dataset.tab === S.tab); });
     FILT.forEach(function (k) { if ($(k).value !== S[k]) $(k).value = S[k]; });
@@ -294,7 +339,7 @@
   $("thead").onclick = function (e) {
     var b = e.target.closest("button"); if (!b) return;
     var k = b.dataset.k, was = b.parentNode.classList.contains("sorted"), isAsc = b.parentNode.classList.contains("asc");
-    S.sort = k; S.asc = (was ? !isAsc : k === "ad" || k === "a") ? "1" : ""; writeHash(); table();
+    S.sort = k; S.asc = (was ? !isAsc : k === "ad") ? "1" : ""; writeHash(); table();
     $("thead").querySelector('[data-k="' + k + '"]').focus();
   };
   $("tbody").onclick = function (e) { var r = e.target.closest("tr[data-id]"); if (r) { var b = r.querySelector(".ad"); b.focus({preventScroll: true}); openHome(r.dataset.id); } };

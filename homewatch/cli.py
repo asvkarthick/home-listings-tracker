@@ -9,6 +9,7 @@ from . import analytics as A
 from . import api as R
 from . import config as C
 from . import demo as D
+from . import details as X
 from . import site, store, zhvi
 from .sources import SOURCES
 
@@ -19,6 +20,10 @@ def log(msg):
 
 def gh_error(msg):
     log(("::error::" if os.environ.get("GITHUB_ACTIONS") else "ERROR: ") + msg)
+
+
+def gh_warn(msg):
+    log(("::warning::" if os.environ.get("GITHUB_ACTIONS") else "WARNING: ") + msg)
 
 
 def record(cfg, folder, state, meta, done, today):
@@ -32,6 +37,17 @@ def record(cfg, folder, state, meta, done, today):
     store.save_listings(folder, state)
     store.save_history(folder, store.load_history(folder), rows)
     store.save_json(folder, "meta.json", meta)
+
+
+def detail_quota(asked, sc, first, budget, client):
+    """How many homes to look up tonight, always leaving enough for the nightly searches."""
+    want = asked if asked is not None else sc["details_first_run"] if first else sc["details_per_night"]
+    reserve = sc["credit_reserve"]
+    nights = (budget.end - budget.day).days
+    room = [budget.left - min(reserve, 10 * nights)]
+    if client.credits_left is not None:                # the source knows best, e.g. after a top-up
+        room.append(client.credits_left - reserve)
+    return max(0, min([want] + room))
 
 
 def cmd_fetch(args, cfg):
@@ -48,6 +64,7 @@ def cmd_fetch(args, cfg):
         meta["queries"] = {}
     meta["source"] = name
     budget = R.Budget(os.path.join(folder, f"api_usage_{name}.json"), sc["monthly_request_limit"], sc["billing_day"], today)
+    client = None
     try:
         cls = SOURCES[name]
         client = cls(os.environ.get(cls.ENV, "").strip(), budget, sc["property_types"])
@@ -72,6 +89,11 @@ def cmd_fetch(args, cfg):
             meta["queries"][q] = iso
             done.append(q)
             log(f"  {q}: " + ", ".join(f"{k} {v}" for k, v in s.items()))
+        if done and hasattr(client, "property"):
+            first = not os.path.exists(os.path.join(folder, X.FILE))
+            rank = A.score([h for h in state.values() if not h.get("off")], cfg["score_weights"], iso)
+            X.enrich(client, state, folder, detail_quota(args.details, sc, first, budget, client), iso, log, gh_warn,
+                     scores={i: x["score"] for i, x in rank.items()})
         if done:
             record(cfg, folder, state, meta, done, iso)
     except R.ApiError as e:
@@ -86,7 +108,8 @@ def cmd_fetch(args, cfg):
             log(f"  zhvi: {len(z['series'])} areas, latest {max(s[-1][0] for s in z['series'].values())}")
         except Exception as e:                          # trend line is optional: keep the old one
             log(f"  zhvi: not updated ({e})")
-    log(f"Requests used this period: {budget.used}/{budget.limit}")
+    left = getattr(client, "credits_left", None)
+    log(f"Requests used this period: {budget.used}/{budget.limit}" + (f"; the source reports {left} credits left" if left is not None else ""))
     return 1 if failed else 0
 
 
@@ -96,7 +119,7 @@ def cmd_demo(args, cfg):
         gh_error(f"{args.data}/ holds real listings; use another --data folder for the demo.")
         return 2
     end = date.fromisoformat(args.date) if args.date else C.today(cfg)
-    for n in ("listings.json", "history.csv", "meta.json"):
+    for n in ("listings.json", "history.csv", "meta.json", X.FILE):
         p = os.path.join(args.data, n)
         if os.path.exists(p):
             os.remove(p)
@@ -112,6 +135,11 @@ def cmd_demo(args, cfg):
         rows += [A.snapshot([h for h in active if h["a"] == a["key"]], a["key"], iso) for a in cfg["areas"]]
         rows.append(A.snapshot(active, "all", iso))
     store.purge(state, iso, cfg["keep_removed_days"])
+    det = {}
+    for h in X.order([dict(h, id="r" + i) for i, h in state.items()], {}, iso)[:300]:
+        r = D.demo_property(h, end)
+        det[store.address_key(h)] = {"d": iso, "ev": X.parse_events(r), "sc": X.parse_schools(r)}
+    X.save(args.data, det)
     store.save_listings(args.data, state)
     store.save_history(args.data, [], rows)
     store.save_json(args.data, "meta.json", meta)
@@ -153,6 +181,7 @@ def main(argv=None):
         s.add_argument("--data", default="demo-data" if name == "demo" else "data")
         if name == "fetch":
             s.add_argument("--all", action="store_true", help="refresh every area now (ignores pacing, not the monthly limit)")
+            s.add_argument("--details", type=int, help="homes to look up for price history and schools (default: config.json)")
         if name == "demo":
             s.add_argument("--days", type=int, default=75)
             s.add_argument("--date", help="last simulated day, YYYY-MM-DD")

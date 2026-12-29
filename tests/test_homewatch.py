@@ -12,6 +12,7 @@ from homewatch import analytics as A
 from homewatch import cli
 from homewatch import config as C
 from homewatch import api as R
+from homewatch import details as X
 from homewatch import site, store, zhvi
 from homewatch.apish import ApiSh, to_record
 from homewatch.rentcast import RentCast
@@ -245,6 +246,21 @@ def ash(i, price, **kw):
     return h
 
 
+PROPERTY = {"property_id": "1", "last_sold_price": 610000, "last_sold_date": "2019-06-14", "description": "Lovely",
+            "brokers": [{"name": "Jane Agent"}], "tax_history": [{"year": 2025, "tax": 9000, "assessment": {"total": 640000}}],
+            "property_history": [
+                {"date": "2026-10-01T00:00:00Z", "event_name": "Listed", "price": 740000},
+                {"date": "2026-11-15", "event_name": "Price Changed", "price": 700000},
+                {"date": "2022-03-01", "event_name": "Listed for rent", "price": 3200},
+                {"date": "2019-06-14", "event_name": "Sold", "price": 610000},
+                {"date": "2011-02-02", "event_name": "Sold", "price": 300000}],
+            "schools": [
+                {"name": "Far High School", "rating": 9, "education_levels": ["high"], "distance_in_miles": 4.21, "funding_type": "public"},
+                {"name": "Zoned High School", "rating": 6, "education_levels": ["high"], "distance_in_miles": 5, "assigned": True},
+                {"name": "Near Elementary", "rating": 8, "grades": ["K", "1", "5"], "distance_in_miles": 0.4, "district": {"name": "Unified"}},
+                {"name": "Unrated Middle", "rating": None, "education_levels": ["middle"], "distance_in_miles": 1}]}
+
+
 def reply(homes, total=None, nxt=None):
     return {"homes": homes, "total": len(homes) if total is None else total, "next_page": nxt}
 
@@ -309,13 +325,13 @@ def test_default_source_runs_every_area_every_night(tmp_path, monkeypatch):
     d = str(tmp_path)
     monkeypatch.setenv("APISH_KEY", "k")
     monkeypatch.setattr(zhvi, "fetch", lambda *a: 1 / 0)
-    monkeypatch.setattr(R, "_http", lambda u, h: reply([ash(1, 700000)] * 150, 450, 2) if "page=1&" in u + "&" else
+    monkeypatch.setattr(R, "_http", lambda u, h: PROPERTY if "/property" in u else reply([ash(1, 700000)] * 150, 450, 2) if "page=1&" in u + "&" else
                         reply([ash(1, 700000)] * 150, 450, 3 if "page=2" in u else None))
     for day in range(1, 32):
         monkeypatch.setattr(C, "today", lambda cfg, day=day: date(2026, 12, day))
         assert cli.main(["fetch", "--data", d]) == 0
         assert set(json.load(open(tmp_path / "meta.json"))["queries"].values()) == {f"2026-12-{day:02d}"}
-    assert json.load(open(tmp_path / "api_usage_apish.json"))["2026-12-01"] == 31 * 15      # 3 pages an area: half the allowance
+    assert json.load(open(tmp_path / "api_usage_apish.json"))["2026-12-01"] == 31 * 15 + 1      # 3 pages an area, plus details once
 
 
 def test_old_config_gets_a_clear_message(tmp_path, capsys):
@@ -334,3 +350,117 @@ def test_version_is_in_the_changelog_and_on_the_site(tmp_path):
     cli.main(["demo", "--data", d, "--days", "3", "--date", "2026-12-28"])
     site.build(CFG, d, out)
     assert f'"version":"{__version__}"' in open(os.path.join(out, "data", "site.js"), encoding="utf-8").read()
+
+
+# ---- 10-year prices and schools
+def test_price_events_and_schools_are_parsed():
+    ev = X.parse_events(PROPERTY)
+    assert ev == [["2011-02-02", "Sold", 300000], ["2019-06-14", "Sold", 610000],
+                  ["2026-10-01", "Listed", 740000], ["2026-11-15", "Price changed", 700000]]      # no rent, no tax
+    assert X.recent(ev, "2026-12-29")[0][0] == "2011-02-02" and len(X.recent(ev[1:], "2030-01-01")) == 3
+    sc = X.parse_schools(PROPERTY)
+    assert [s["n"] for s in sc] == ["Zoned High School", "Near Elementary", "Unrated Middle", "Far High School"]
+    assert [s["l"] for s in sc] == ["H", "E", "M", "H"] and sc[2]["r"] is None
+    assert X.school_score(sc) == 7.0                                                    # assigned high 6, nearest elementary 8
+
+
+@pytest.mark.parametrize("r", [
+    {"history": {"price": [{"date": "2020-01-02", "event": "Sold", "price": "$500,000"}], "tax": [{"date": "2020-01-01", "price": 99999}]},
+     "schools": {"assigned": [{"name": "A", "rating": "7/10", "level": "Elementary"}], "nearby": [{"name": "A", "distance": "0.5 mi"}]}},
+    {"price_history": [{"event_date": "2020-01-02", "event_type": "sold", "amount": 500000}],
+     "nearby_schools": [{"school_name": "A", "greatschools_rating": 7, "grade_range": "K-5", "distance_mi": 0.5, "is_assigned": True}]},
+])
+def test_other_field_names_work_too(r):
+    assert X.parse_events(r) == [["2020-01-02", "Sold", 500000]]
+    s, = X.parse_schools(r)
+    assert (s["n"], s["r"], s["l"], s["m"], s["a"]) == ("A", 7, "E", 0.5, True)
+
+
+class Fake:
+    def __init__(self, r):
+        self.r, self.ids = r, []
+
+    def property(self, i):
+        self.ids.append(i)
+        if isinstance(self.r, Exception):
+            raise self.r
+        return self.r
+
+
+def homes_state(n=12, **kw):
+    s = {}
+    store.merge(s, [to_record(ash(i, 700000, **kw)) for i in range(1, n + 1)], "tracy", CFG, "2026-12-29")
+    return s
+
+
+def test_enrich_stops_after_a_few_credits_when_fields_are_unknown(tmp_path):
+    c, said = Fake({"chronology": [{"x": 1}], "campuses": []}), []
+    assert X.enrich(c, homes_state(), str(tmp_path), 300, "2026-12-29", lambda m: None, said.append) == X.TRIAL
+    assert len(c.ids) == X.TRIAL and "chronology:[{x}]" in said[0] and X.load(str(tmp_path)) == {}
+
+
+def test_enrich_respects_quota_and_never_repeats(tmp_path):
+    s, c = homes_state(), Fake(PROPERTY)
+    X.enrich(c, s, str(tmp_path), 7, "2026-12-29", lambda m: None)
+    X.enrich(c, s, str(tmp_path), 300, "2026-12-30", lambda m: None)
+    assert len(c.ids) == len(set(c.ids)) == 12
+    assert "Jane" not in open(tmp_path / X.FILE).read() and "Lovely" not in open(tmp_path / X.FILE).read()
+    bad = Fake(R.ApiError("down"))
+    assert X.enrich(bad, homes_state(20), str(tmp_path), 300, "2026-12-30", lambda m: None) == 0 and len(bad.ids) == 3
+
+
+def test_recorded_history_replaces_estimated_cut_date(tmp_path):
+    s = homes_state(1, price_reduced_amount=40000)
+    assert s["r1"]["ax"]
+    X.enrich(Fake(PROPERTY), s, str(tmp_path), 5, "2026-12-29", lambda m: None)
+    assert s["r1"]["ax"] is None and s["r1"]["px"] == [["2026-10-01", 740000], ["2026-11-15", 700000]]
+    s = homes_state(1, price_reduced_amount=40000, list_price=690000)                  # history disagrees: keep the estimate
+    assert not X.exact_cuts(s["r1"], X.parse_events(PROPERTY), "2026-12-29") and s["r1"]["ax"]
+
+
+def test_quota_always_leaves_credits_for_the_searches(tmp_path):
+    sc = CFG["sources"]["apish"]
+    b = budget(tmp_path, limit=980, day=date(2026, 12, 5))
+    c = Fake(None)
+    c.credits_left = None
+    assert cli.detail_quota(None, sc, True, b, c) == 300 and cli.detail_quota(None, sc, False, b, c) == 20
+    assert cli.detail_quota(5000, sc, False, b, c) == 800
+    c.credits_left = 190
+    assert cli.detail_quota(None, sc, True, b, c) == 10
+    c.credits_left = 60
+    assert cli.detail_quota(None, sc, True, b, c) == 0
+
+
+def test_site_has_schools_and_history(tmp_path):
+    d, out = str(tmp_path / "d"), str(tmp_path / "s")
+    s = homes_state(3)
+    X.enrich(Fake(PROPERTY), s, d, 2, "2026-12-29", lambda m: None)
+    store.save_listings(d, s)
+    store.save_json(d, "meta.json", {"queries": {"tracy": "2026-12-29"}})
+    site.build(CFG, d, out)
+    js = json.loads(open(os.path.join(out, "data", "site.js"), encoding="utf-8").read()[len("window.HW="):-2])
+    got = [h for h in js["homes"] if "s" in h]
+    assert len(got) == 2 and len(js["schools"]) == 4 and got[0]["sr"] == 7.0 and got[0]["ev"][-1][2] == 700000
+
+
+def test_new_listings_then_best_deals_come_first():
+    s = homes_state(4)
+    s["r3"]["ld"] = "2026-12-28"
+    assert [h["id"] for h in X.order(s.values(), {}, "2026-12-29", {"r4": 4.5, "r1": 2.0})][:2] == ["r3", "r4"]
+
+
+def test_peak_price():
+    ev = [["2012-01-01", "Sold", 990000], ["2022-05-01", "Sold", 900000], ["2024-01-01", "Listed", 9000000], ["2026-10-01", "Listed", 800000]]
+    assert X.peak(ev, [["2026-10-01", 800000], ["2026-12-01", 720000]], "2026-12-29") == [900000, "2022-05-01", "Sold"]   # not 2012, not the typo
+    assert X.peak([], [["2026-10-01", 800000]], "2026-12-29")[0] == 800000
+
+
+def test_from_peak_is_only_shown_with_collected_history(tmp_path):
+    d, out = str(tmp_path / "d"), str(tmp_path / "s")
+    s = homes_state(3)                                             # asking 700,000; recorded high 740,000
+    X.enrich(Fake(PROPERTY), s, d, 2, "2026-12-29", lambda m: None)
+    store.save_listings(d, s)
+    store.save_json(d, "meta.json", {"queries": {"tracy": "2026-12-29"}})
+    site.build(CFG, d, out)
+    js = json.loads(open(os.path.join(out, "data", "site.js"), encoding="utf-8").read()[len("window.HW="):-2])
+    assert sorted(str(h.get("pd")) for h in js["homes"]) == ["0.0541", "0.0541", "None"]

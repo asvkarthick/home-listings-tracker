@@ -32,6 +32,7 @@ h2{font-size:1.1rem;margin:0}
 button.tile{cursor:pointer}button.tile:hover{border-color:var(--accent)}
 .ch-top{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start}
 .ovh{font-size:13px;color:var(--muted)}.ovh b{color:var(--ink);font-size:1.25rem;margin-right:6px}
+.ovh .pk{margin-top:2px}.ovh .pk b{font-size:1em;margin-right:0}
 .ctl{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 select,.filters input{padding:7px 9px;border:1px solid #cfd7df;border-radius:8px;background:#fff;max-width:100%}
 .rg{display:flex}.rg button{border:0;background:none;font-size:12.5px;font-weight:700;color:var(--muted);padding:5px 9px;border-radius:7px;cursor:pointer}

@@ -14,6 +14,10 @@ on:
         description: "Refresh every area now (uses about 10 API requests)"
         type: boolean
         default: false
+      details:
+        description: "Homes to look up for price history and schools (blank = config.json)"
+        type: string
+        default: ""
 
 permissions:
   contents: write        # commit data/
@@ -48,7 +52,8 @@ jobs:
           APISH_KEY: ${{ secrets.APISH_KEY }}                 # free source, the default
           RENTCAST_API_KEY: ${{ secrets.RENTCAST_API_KEY }}   # only if config.json selects rentcast
           ALL: ${{ inputs.all && '--all' || '' }}
-        run: python -m homewatch fetch $ALL
+          DETAILS: ${{ inputs.details }}
+        run: python -m homewatch fetch $ALL ${DETAILS:+--details "$DETAILS"}
 
       # Before the site build, so the request count is saved even if the build fails
       - name: Commit data

@@ -79,7 +79,11 @@ class Budget:
 def _http(url, headers):
     req = urllib.request.Request(url, headers=dict(headers, Accept="application/json"))
     with urllib.request.urlopen(req, timeout=60) as r:
-        return json.load(r)
+        body = json.load(r)
+        left = r.headers.get("x-credits-remaining")
+        if isinstance(body, dict) and left and left.strip().isdigit():
+            body["_credits_left"] = int(left)
+        return body
 
 
 def _reason(e):
@@ -103,13 +107,17 @@ class Client:
             raise ApiError(f"{self.ENV} is not set. Get a key at {self.KEY_PAGE}")
         self.key, self.budget, self.types = key, budget, list(property_types)
         self.http, self.sleep = http or _http, sleep
+        self.credits_left = None         # what the source itself reports, when it does
 
-    def _get(self, params):
-        url = self.URL + "?" + urllib.parse.urlencode(params)
+    def _get(self, params, url=None):
+        url = (url or self.URL) + "?" + urllib.parse.urlencode(params)
         self.budget.spend()
         for attempt in range(3):
             try:
-                return self.http(url, {self.KEY_HEADER: self.key, "User-Agent": f"homewatch/{__version__}"})
+                body = self.http(url, {self.KEY_HEADER: self.key, "User-Agent": f"homewatch/{__version__}"})
+                if isinstance(body, dict) and "_credits_left" in body:
+                    self.credits_left = body.pop("_credits_left")
+                return body
             except urllib.error.HTTPError as e:
                 if e.code == 404:
                     return self.EMPTY
