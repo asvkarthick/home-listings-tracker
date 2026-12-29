@@ -1,0 +1,42 @@
+{
+  "timezone": "America/Los_Angeles",
+
+  "areas": [
+    {"key": "mountain-house", "name": "Mountain House", "state": "CA", "query": "mountain-house",
+     "zips": ["95391"], "zhvi_city": "Mountain House", "zhvi_zip": "95391"},
+    {"key": "river-islands", "name": "River Islands", "state": "CA", "query": "lathrop",
+     "note": "Planned community inside the City of Lathrop, so it is split out of the Lathrop results.",
+     "polygon": [[37.757, -121.305], [37.786, -121.3065], [37.793, -121.309], [37.800, -121.316],
+                 [37.808, -121.330], [37.822, -121.360], [37.815, -121.400], [37.790, -121.375]],
+     "streets": ["River Bend Dr", "Daytona Ct", "Plumas Dr", "Graceada Ln", "Brentridge St", "Locksley Dr"]},
+    {"key": "lathrop", "name": "Lathrop", "state": "CA", "query": "lathrop",
+     "cities": ["Lathrop"], "zips": ["95330"], "zhvi_city": "Lathrop", "zhvi_zip": "95330"},
+    {"key": "tracy", "name": "Tracy", "state": "CA", "query": "tracy",
+     "cities": ["Tracy"], "zhvi_city": "Tracy", "zhvi_zip": "95376"},
+    {"key": "manteca", "name": "Manteca", "state": "CA", "query": "manteca",
+     "cities": ["Manteca"], "zhvi_city": "Manteca", "zhvi_zip": "95336"},
+    {"key": "livermore", "name": "Livermore", "state": "CA", "query": "livermore",
+     "cities": ["Livermore"], "zhvi_city": "Livermore", "zhvi_zip": "94550"}
+  ],
+
+  "queries": {
+    "mountain-house": {"zipCode": "95391"},
+    "tracy":          {"city": "Tracy", "state": "CA"},
+    "manteca":        {"city": "Manteca", "state": "CA"},
+    "lathrop":        {"city": "Lathrop", "state": "CA"},
+    "livermore":      {"city": "Livermore", "state": "CA"}
+  },
+
+  "property_types": ["Single Family", "Condo", "Townhouse", "Multi-Family", "Manufactured"],
+  "price_min": 150000,
+  "price_max": 5000000,
+
+  "rentcast": {
+    "monthly_request_limit": 48,
+    "billing_day": 1
+  },
+
+  "keep_removed_days": 90,
+  "zhvi_start": "2015-01",
+  "score_weights": {"value": 45, "price_cuts": 30, "time_on_market": 15, "carrying_cost": 10}
+}

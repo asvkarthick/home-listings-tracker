@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HomeWatch – Tri-Valley and San Joaquin homes for sale</title>
+<meta name="description" content="Nightly home listings, price drops and market trends for Mountain House, River Islands, Lathrop, Tracy, Manteca and Livermore, CA.">
+<meta name="robots" content="noindex, noarchive">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="wrap bar">
+    <a class="brand" href="index.html">Home<span>Watch</span></a>
+    <nav class="links"><a href="methodology.html">Methodology</a><a href="guide.html">Build guide</a></nav>
+  </div>
+</header>
+<div class="demo" id="demo" hidden><div class="wrap"><b>Demo data.</b> Every home, price and trend on this page is invented. Real listings appear after the first nightly run with an API key.</div></div>
+
+<main class="wrap">
+  <section class="hero">
+    <div><h1 id="title">Homes for sale</h1><p class="sub" id="asof">Loading…</p></div>
+  </section>
+  <div class="areas" id="areas" role="group" aria-label="Area"></div>
+  <p class="sub note" id="anote"></p>
+
+  <section class="over">
+    <div class="tiles" id="tiles"></div>
+    <div class="card">
+      <div class="ch-top">
+        <div><h2 id="ovt">Overall trend</h2><div class="ovh" id="ovh"></div></div>
+        <div class="ctl">
+          <select id="ovm" aria-label="Trend measure">
+            <option value="zhvi">Typical home value</option><option value="median_price">Median asking price</option>
+            <option value="active">Homes for sale</option><option value="cut_share_30d">Share with a price cut</option>
+          </select>
+          <div class="rg" id="ovr" role="group" aria-label="Trend period"></div>
+        </div>
+      </div>
+      <div class="plot" id="ovp"></div>
+      <p class="src" id="ovs"></p>
+    </div>
+  </section>
+
+  <div class="tabs" id="tabs" role="tablist">
+    <button data-tab="all">All homes</button><button data-tab="drops">Price drops</button>
+    <button data-tab="new">New this week</button><button data-tab="deals">Best deals</button>
+    <button data-tab="trends">Trends by area</button>
+  </div>
+
+  <div id="listview">
+    <section class="filters" id="filters">
+      <input id="q" type="search" placeholder="Search street, ZIP or MLS number…" autocomplete="off" aria-label="Search">
+      <span class="pair"><select id="pmin" aria-label="Minimum price"></select><span>to</span><select id="pmax" aria-label="Maximum price"></select></span>
+      <select id="drop" aria-label="Recent price drop">
+        <option value="">Any price history</option><option value="7">Dropped in last 7 days</option>
+        <option value="14">Dropped in last 14 days</option><option value="30">Dropped in last 30 days</option><option value="90">Dropped in last 90 days</option>
+      </select>
+      <select id="cut" aria-label="Size of price cut">
+        <option value="">Any cut size</option><option value="0.02">Cut 2% or more</option>
+        <option value="0.05">Cut 5% or more</option><option value="0.1">Cut 10% or more</option>
+      </select>
+      <select id="bd" aria-label="Bedrooms"><option value="">Any beds</option><option value="2">2+ beds</option><option value="3">3+ beds</option><option value="4">4+ beds</option><option value="5">5+ beds</option></select>
+      <select id="ba" aria-label="Bathrooms"><option value="">Any baths</option><option value="2">2+ baths</option><option value="3">3+ baths</option><option value="4">4+ baths</option></select>
+      <select id="sf" aria-label="Home size"><option value="">Any size</option><option value="1500">1,500+ sq ft</option><option value="2000">2,000+ sq ft</option><option value="2500">2,500+ sq ft</option><option value="3000">3,000+ sq ft</option></select>
+      <select id="ty" aria-label="Property type"><option value="">All types</option></select>
+      <select id="lt" aria-label="New or resale"><option value="">New and resale</option><option value="new">New construction</option><option value="old">Resale</option></select>
+      <select id="dom" aria-label="Time on market"><option value="">Any time on market</option><option value="-14">Under 14 days</option><option value="30">30+ days</option><option value="60">60+ days</option><option value="90">90+ days</option></select>
+      <select id="hoa" aria-label="HOA"><option value="">Any HOA</option><option value="0">No HOA reported</option><option value="200">HOA up to $200</option></select>
+      <button id="reset" class="btn">Reset</button>
+      <span class="count" id="count" aria-live="polite"></span>
+    </section>
+    <div class="tablewrap"><table id="tbl"><thead><tr id="thead"></tr></thead><tbody id="tbody"></tbody></table></div>
+    <div class="more"><button id="more" class="btn">Show more</button></div>
+  </div>
+
+  <div id="trendview" hidden>
+    <div class="legend" id="legend" role="group" aria-label="Areas shown"></div>
+    <div class="tgrid" id="tgrid"></div>
+    <h2>Areas side by side</h2>
+    <div class="tablewrap"><table id="cmp"></table></div>
+  </div>
+</main>
+
+<aside class="drawer" id="drawer" role="dialog" aria-modal="true" aria-label="Home details" inert>
+  <div class="drawer-in"><button class="close" id="close" aria-label="Close">×</button><div id="detail"></div></div>
+</aside>
+<div class="shade" id="shade"></div>
+
+<footer class="wrap foot">
+  <p>Listings: RentCast API. Home values: Zillow Home Value Index, Zillow Research. The deal score compares asking prices only; it isn't an appraisal or advice. Listings can be late, incomplete or wrong, so confirm with the listing office. <a href="methodology.html">How it works</a>.</p>
+  <p id="built"></p>
+</footer>
+<script src="data/site.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
