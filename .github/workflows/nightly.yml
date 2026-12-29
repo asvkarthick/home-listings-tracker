@@ -1,0 +1,97 @@
+name: Nightly listings
+
+on:
+  schedule:
+    # 09:23 UTC = 1:23 am PST / 2:23 am PDT, every night
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+    inputs:
+      demo:
+        description: "Publish invented demo data (no API key, nothing committed)"
+        type: boolean
+        default: false
+      all:
+        description: "Refresh every area now (uses at least 5 API requests)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write        # commit data/
+  pages: write           # deploy to GitHub Pages
+  id-token: write
+
+concurrency:
+  group: nightly-listings
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      DATA: ${{ inputs.demo && 'demo-data' || 'data' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"        # standard library only, nothing to install
+
+      - name: Demo data
+        if: ${{ inputs.demo }}
+        run: python -m homewatch demo --data demo-data
+
+      - name: Fetch listings
+        if: ${{ !inputs.demo }}
+        continue-on-error: true         # publish what did arrive; the check job reports stale areas
+        env:
+          RENTCAST_API_KEY: ${{ secrets.RENTCAST_API_KEY }}
+          ALL: ${{ inputs.all && '--all' || '' }}
+        run: python -m homewatch fetch $ALL
+
+      # Before the site build, so the request count is saved even if the build fails
+      - name: Commit data
+        if: ${{ !inputs.demo }}
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add data
+          if git diff --cached --quiet; then
+            echo "Nothing changed"
+          else
+            git commit -m "listings: $(TZ=America/Los_Angeles date +%F)"
+            git pull --rebase --autostash origin "$GITHUB_REF_NAME"
+            git push
+          fi
+
+      - name: Build site
+        run: python -m homewatch site --data "$DATA" --out site
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: update
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
+
+  # Turns the run red, so GitHub emails you, when an area stops updating
+  check:
+    needs: deploy
+    if: ${{ !inputs.demo }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}   # includes the data committed above
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m homewatch status --max-age 6
