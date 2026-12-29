@@ -4,6 +4,7 @@ import os
 import sys
 from datetime import date, timedelta
 
+from . import __version__
 from . import analytics as A
 from . import api as R
 from . import config as C
@@ -51,7 +52,7 @@ def cmd_fetch(args, cfg):
         cls = SOURCES[name]
         client = cls(os.environ.get(cls.ENV, "").strip(), budget, sc["property_types"])
         plan = R.plan_queries(list(cfg["queries"]), meta["queries"], budget, force=args.all)
-        log(f"{iso}: {budget.used}/{budget.limit} requests used this period; tonight: {', '.join(plan) or 'nothing due'}")
+        log(f"HomeWatch {__version__}, {iso}: {budget.used}/{budget.limit} requests used this period; tonight: {', '.join(plan) or 'nothing due'}")
         state, done = store.load_listings(folder), []
         for q in plan:
             try:
@@ -141,6 +142,7 @@ def cmd_status(args, cfg):
 def main(argv=None):
     p = argparse.ArgumentParser(prog="homewatch")
     p.add_argument("--config")
+    p.add_argument("--version", action="version", version=f"HomeWatch {__version__}")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name, fn, hlp in (("fetch", cmd_fetch, "pull listings and update data/"),
                           ("demo", cmd_demo, "write invented data (no API key needed)"),
@@ -159,7 +161,12 @@ def main(argv=None):
         if name == "status":
             s.add_argument("--max-age", type=int, help="days; the default comes from config.json")
     args = p.parse_args(argv)
-    return args.fn(args, C.load(args.config))
+    try:
+        cfg = C.load(args.config)
+    except ValueError as e:
+        gh_error(str(e))
+        return 2
+    return args.fn(args, cfg)
 
 
 if __name__ == "__main__":

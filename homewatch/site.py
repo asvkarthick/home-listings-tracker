@@ -4,6 +4,7 @@ import os
 import shutil
 from datetime import datetime, timezone
 
+from . import __version__
 from . import analytics as A
 from . import config as C
 from . import store
@@ -35,7 +36,7 @@ def build(cfg, folder, out, guide=None):
             [r["date"]] + [float(r[c]) if r[c] != "" else None for c in store.HIST_COLS[2:]])
     data = {"today": today, "built": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M UTC"),
             "source": SOURCES[cfg["source"]].LABEL,
-            "demo": bool(meta.get("demo")), "areas": areas, "homes": rows, "hist": hist,
+            "version": __version__, "demo": bool(meta.get("demo")), "areas": areas, "homes": rows, "hist": hist,
             "histCols": store.HIST_COLS[2:], "zhvi": store.load_json(folder, "zhvi.json", {"series": {}, "source": {}}),
             "weights": cfg["score_weights"], "factors": A.FACTORS}
     if os.path.isdir(out):

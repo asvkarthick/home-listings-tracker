@@ -316,3 +316,21 @@ def test_default_source_runs_every_area_every_night(tmp_path, monkeypatch):
         assert cli.main(["fetch", "--data", d]) == 0
         assert set(json.load(open(tmp_path / "meta.json"))["queries"].values()) == {f"2026-12-{day:02d}"}
     assert json.load(open(tmp_path / "api_usage_apish.json"))["2026-12-01"] == 31 * 15      # 3 pages an area: half the allowance
+
+
+def test_old_config_gets_a_clear_message(tmp_path, capsys):
+    old = {k: v for k, v in CFG.items() if k not in ("source", "sources")}
+    p = tmp_path / "c.json"
+    p.write_text(json.dumps(old))
+    assert cli.main(["--config", str(p), "fetch", "--data", str(tmp_path)]) == 2
+    assert "older version" in capsys.readouterr().out
+
+
+def test_version_is_in_the_changelog_and_on_the_site(tmp_path):
+    from homewatch import __version__
+    text = open(os.path.join(C.ROOT, "CHANGELOG.md"), encoding="utf-8").read()
+    assert text.split("\n## ")[1].split(" ")[0] == __version__              # newest entry first
+    d, out = str(tmp_path / "d"), str(tmp_path / "s")
+    cli.main(["demo", "--data", d, "--days", "3", "--date", "2026-12-28"])
+    site.build(CFG, d, out)
+    assert f'"version":"{__version__}"' in open(os.path.join(out, "data", "site.js"), encoding="utf-8").read()

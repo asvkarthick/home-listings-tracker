@@ -12,6 +12,8 @@ import urllib.parse
 import urllib.request
 from datetime import date
 
+from . import __version__
+
 
 class ApiError(RuntimeError):
     pass
@@ -107,7 +109,7 @@ class Client:
         self.budget.spend()
         for attempt in range(3):
             try:
-                return self.http(url, {self.KEY_HEADER: self.key, "User-Agent": "homewatch/2.0"})
+                return self.http(url, {self.KEY_HEADER: self.key, "User-Agent": f"homewatch/{__version__}"})
             except urllib.error.HTTPError as e:
                 if e.code == 404:
                     return self.EMPTY

@@ -16,6 +16,9 @@ def load(path=None):
     for a in cfg["areas"]:
         if a["query"] not in cfg["queries"]:
             raise ValueError(f"config.json: area {a['key']} uses unknown query {a['query']}")
+    if "source" not in cfg or "sources" not in cfg:
+        raise ValueError("config.json is from an older version and has no \"source\" setting. "
+                         "Copy config.json from the new download over it.")
     if cfg["source"] not in cfg["sources"]:
         raise ValueError(f"config.json: unknown source {cfg['source']}")
     if not 1 <= int(cfg["sources"][cfg["source"]]["billing_day"]) <= 28:

@@ -1,6 +1,22 @@
 {
   "timezone": "America/Los_Angeles",
 
+  "source": "apish",
+  "sources": {
+    "apish": {
+      "monthly_request_limit": 900,
+      "max_age_days": 3,
+      "billing_day": 1,
+      "property_types": ["single_family", "condos", "townhomes", "multi_family", "mobile"]
+    },
+    "rentcast": {
+      "monthly_request_limit": 48,
+      "max_age_days": 6,
+      "billing_day": 1,
+      "property_types": ["Single Family", "Condo", "Townhouse", "Multi-Family", "Manufactured"]
+    }
+  },
+
   "areas": [
     {"key": "mountain-house", "name": "Mountain House", "state": "CA", "query": "mountain-house",
      "zips": ["95391"], "zhvi_city": "Mountain House", "zhvi_zip": "95391"},
@@ -27,14 +43,8 @@
     "livermore":      {"city": "Livermore", "state": "CA"}
   },
 
-  "property_types": ["Single Family", "Condo", "Townhouse", "Multi-Family", "Manufactured"],
   "price_min": 150000,
   "price_max": 5000000,
-
-  "rentcast": {
-    "monthly_request_limit": 48,
-    "billing_day": 1
-  },
 
   "keep_removed_days": 90,
   "zhvi_start": "2015-01",

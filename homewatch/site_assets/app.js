@@ -308,6 +308,6 @@
   var rz, lw = innerWidth; window.addEventListener("resize", function () { if (innerWidth === lw) return; lw = innerWidth; clearTimeout(rz); rz = setTimeout(function () { overview(); if (S.tab === "trends") trends(); }, 150); });
   $("demo").hidden = !D.demo;
   $("src").textContent = D.source;
-  $("built").textContent = "Page built " + D.built + ".";
+  $("built").textContent = "HomeWatch " + D.version + ". Page built " + D.built + ".";
   readHash(); render();
 })();

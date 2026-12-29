@@ -1,2 +1,4 @@
 """HomeWatch: nightly home-listing tracker and static site."""
-__version__ = "1.0.0"
+
+# The only place the version is set. Add a matching entry to CHANGELOG.md.
+__version__ = "2.1.0"
