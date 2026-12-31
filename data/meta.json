@@ -1,10 +1,10 @@
 {
  "queries": {
-  "lathrop": "2026-12-30",
-  "livermore": "2026-12-30",
-  "manteca": "2026-12-30",
-  "mountain-house": "2026-12-30",
-  "tracy": "2026-12-30"
+  "lathrop": "2026-12-31",
+  "livermore": "2026-12-31",
+  "manteca": "2026-12-31",
+  "mountain-house": "2026-12-31",
+  "tracy": "2026-12-31"
  },
  "source": "apish"
 }
